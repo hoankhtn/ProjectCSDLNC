@@ -9,11 +9,12 @@ Bảng bổ sung (02_extra_tables.sql): LICH_HEN_PT, CHECK_IN
 Cách chạy:
   pip install faker pandas numpy pyodbc
   python gen_data.py --out ./data                       # chỉ xuất CSV (kiểm tra nhanh)
-  python gen_data.py --out ./data --conn "DRIVER={ODBC Driver 18 for SQL Server};SERVER=localhost;DATABASE=TenDatabase;Trusted_Connection=yes;TrustServerCertificate=yes"
-  python gen_data.py --scale 0.1                        # chạy thử 10% quy mô
+  python gen_data.py --out ./data --conn "DRIVER={ODBC Driver 18 for SQL Server};SERVER=.\\SQLEXPRESS;DATABASE=ProjectCSDLNC_Test;Trusted_Connection=yes;TrustServerCertificate=yes"
+  python gen_data.py --scale 0.01                       # chạy thử 1% quy mô
 """
 import argparse
 import os
+import sys
 import time
 import unicodedata
 
@@ -27,7 +28,6 @@ DATA_END = np.datetime64("2026-11-20", "D")       # cuối khoảng dữ liệu 
 BOOKING_END = np.datetime64("2026-12-15", "D")    # lịch hẹn PT có cả lịch tương lai
 REG_START = np.datetime64("2023-01-01", "D")
 REG_END = np.datetime64("2026-11-15", "D")
-CURRENT_YEAR = 2026                                # năm xét hạng (TongChiTieuNam)
 POINT_UNIT = 100_000                               # 1 điểm = 100.000 VNĐ
 
 N_BRANCH = 12
@@ -64,8 +64,7 @@ def gen_catalog(rng, fake):
     hang = pd.DataFrame({
         "MaHang": ["H01", "H02", "H03"],
         "TenHang": ["Silver", "Gold", "Platinum"],
-        # Đề bài chưa nêu ngưỡng -> giả định, có thể chỉnh
-        "NguongChiTieuToiThieu": [5_000_000, 15_000_000, 40_000_000],
+        "NguongChiTieuToiThieu": [0, 15_000_000, 40_000_000],
     })
 
     districts = ["Quận 1", "Quận 3", "Quận 5", "Quận 7", "Quận 10", "Bình Thạnh",
@@ -100,7 +99,7 @@ def gen_catalog(rng, fake):
     sp = pd.DataFrame(sp, columns=["MaSP", "TenSP", "Loai", "GiaBan", "MucTonToiThieu"])
 
     base = {"Gym": 500_000, "Yoga": 700_000, "GroupX": 600_000, "Spa": 400_000, "Sauna": 300_000}
-    factor = {1: 1.0, 3: 0.9, 6: 0.8, 12: 0.7}
+    factor = {3: 0.9, 6: 0.8, 12: 0.7}
     goi = []
     k = 1
     for loai, b in base.items():
@@ -191,35 +190,37 @@ def gen_invoices(rng, n_hd, n_hv, reg, nv_full, sp, goi):
         "NgayLap": ts[hd_idx],
     })
 
-    tong = np.bincount(hd_idx, weights=ct.ThanhTien.values, minlength=n_hd).astype(np.int64)
+    tong_truoc_giam = np.bincount(hd_idx, weights=ct.ThanhTien.values, minlength=n_hd).astype(np.int64)
     pct = rng.choice([5, 10, 15], n_hd)
-    giam = np.where(has_mem & (rng.random(n_hd) < 0.25), (tong * pct // 100 // 1000) * 1000, 0)
-    hd["TongTien"] = tong
+    giam = np.where(has_mem & (rng.random(n_hd) < 0.25), (tong_truoc_giam * pct // 100 // 1000) * 1000, 0)
+    hd["TongTien"] = tong_truoc_giam - giam
     hd["GiamGia"] = giam
     hd["HinhThucTT"] = rng.choice(["Tiền mặt", "VNPay", "Thẻ"], n_hd, p=[0.40, 0.35, 0.25])
     return hd, ct, mem
 
 
 def gen_loyalty(hd, mem, hang, n_hv):
-    paid = (hd.TongTien - hd.GiamGia).values
+    paid = hd.TongTien.values
     is_mem = mem >= 0
-    this_year = pd.DatetimeIndex(hd.NgayLap).year.values == CURRENT_YEAR
-    spend = np.bincount(mem[is_mem & this_year], weights=paid[is_mem & this_year],
+    invoice_dates = pd.DatetimeIndex(hd.NgayLap)
+    as_of = pd.Timestamp(DATA_END) + pd.Timedelta(days=1) - pd.Timedelta(seconds=1)
+    window_start = as_of - pd.DateOffset(months=12)
+    in_window = (invoice_dates >= window_start) & (invoice_dates <= as_of)
+    spend = np.bincount(mem[is_mem & in_window], weights=paid[is_mem & in_window],
                         minlength=n_hv).astype(np.int64)
     pts = paid // POINT_UNIT
-    keep = is_mem & (pts > 0)
-    diem = np.bincount(mem[keep], weights=pts[keep], minlength=n_hv).astype(np.int64)
+    diem = np.bincount(mem[is_mem], weights=pts[is_mem], minlength=n_hv).astype(np.int64)
 
     thr = hang.NguongChiTieuToiThieu.values
     ma = hang.MaHang.values
-    hv_hang = np.select([spend >= thr[2], spend >= thr[1], spend >= thr[0]], [ma[2], ma[1], ma[0]], None)
+    hv_hang = np.select([spend >= thr[2], spend >= thr[1]], [ma[2], ma[1]], ma[0])
 
     ls = pd.DataFrame({
-        "MaLS": fmt("LS", np.arange(1, keep.sum() + 1), 8),
-        "MaHV": hd.MaHV.values[keep],
-        "MaHD": hd.MaHD.values[keep],
-        "DiemCong": pts[keep],
-        "ThoiDiem": hd.NgayLap.values[keep],
+        "MaLS": ("LS" + hd.MaHD.values[is_mem]).astype(str),
+        "MaHV": hd.MaHV.values[is_mem],
+        "MaHD": hd.MaHD.values[is_mem],
+        "DiemCong": pts[is_mem],
+        "ThoiDiem": hd.NgayLap.values[is_mem],
     })
     return spend, diem, hv_hang, ls
 
@@ -233,16 +234,12 @@ def gen_bookings(rng, n, n_hv, reg, nv_full):
     day = DATA_START + (rem // n_slot).astype("timedelta64[D]")
     start = day.astype("datetime64[s]") + ((HOURS[rem % n_slot]) * 3600).astype("timedelta64[s]")
 
-    m = rng.integers(0, n_hv, n)                                        # hội viên phải đăng ký trước ngày hẹn
-    for _ in range(30):
-        bad = reg[m] > day
-        if not bad.any():
-            break
-        m[bad] = rng.integers(0, n_hv, bad.sum())
-    bad = reg[m] > day
-    m[bad] = 0
-    day_ok = np.where(bad, np.maximum(day, reg[0]), day)  # (an toàn, thực tế không xảy ra)
-    assert (reg[m] <= day_ok).all()
+    members_by_registration = np.argsort(reg)
+    eligible_count = np.searchsorted(reg[members_by_registration], day, side="right")
+    if (eligible_count == 0).any():
+        raise ValueError("Không có hội viên đã đăng ký trước ngày hẹn.")
+    eligible_position = (rng.random(n) * eligible_count).astype(np.int64)
+    m = members_by_registration[eligible_position]
 
     past = day <= DATA_END
     status = np.where(past, rng.choice(["Đã hoàn thành", "Đã hủy"], n, p=[0.80, 0.20]),
@@ -297,21 +294,82 @@ def gen_checkins(rng, n, n_hv, reg):
 def verify(t):
     hv, hd, ct, ls, lh, ci = (t[k] for k in ("HOI_VIEN", "HOA_DON", "CHI_TIET_HOA_DON",
                                               "LICH_SU_DIEM", "LICH_HEN_PT", "CHECK_IN"))
+    assert t["HANG_HOI_VIEN"].MaHang.is_unique
+    assert t["HANG_HOI_VIEN"].NguongChiTieuToiThieu.is_unique
+    assert t["HANG_HOI_VIEN"].NguongChiTieuToiThieu.min() == 0
     assert hv.MaHV.is_unique and hv.SDT.is_unique
     assert hd.MaHD.is_unique and not ct.duplicated(["MaHD", "Dong"]).any()
+    assert ct.MaHD.isin(hd.MaHD).all()
+    assert hd.MaCN.isin(t["CHI_NHANH"].MaCN).all()
+    assert hd.MaNV.isin(t["NHAN_VIEN"].MaNV).all()
+    assert t["TON_KHO"].duplicated(["MaCN", "MaSP"]).sum() == 0
+    assert t["TON_KHO"].MaCN.isin(t["CHI_NHANH"].MaCN).all()
+    assert t["TON_KHO"].MaSP.isin(t["SAN_PHAM"].MaSP).all()
+    assert set(t["GOI_DICH_VU"].ThoiHanThang.unique()).issubset({3, 6, 12})
+    assert ct.MaGoi.dropna().isin(t["GOI_DICH_VU"].MaGoi).all()
+    assert ct.MaSP.dropna().isin(t["SAN_PHAM"].MaSP).all()
+    assert hv.MaHang.notna().all() and hv.MaHang.isin(t["HANG_HOI_VIEN"].MaHang).all()
     assert (ct.ThanhTien == ct.SoLuong * ct.DonGia).all()
     assert ((ct.MaGoi.notna()) ^ (ct.MaSP.notna())).all()
-    assert (hd.GiamGia <= hd.TongTien).all()
-    assert (ct.groupby("MaHD").ThanhTien.sum().reindex(hd.MaHD).values == hd.TongTien.values).all()
-    assert hd.MaHV.dropna().isin(hv.MaHV).all() and ls.MaHD.isin(hd.MaHD).all()
+    tong_truoc_giam = ct.groupby("MaHD").ThanhTien.sum().reindex(hd.MaHD).values
+    assert (hd.GiamGia.values <= tong_truoc_giam).all()
+    assert (tong_truoc_giam - hd.GiamGia.values == hd.TongTien.values).all()
+    member_invoices = hd.dropna(subset=["MaHV"])
+    assert member_invoices.MaHV.isin(hv.MaHV).all()
+    assert ls.MaLS.is_unique and ls.MaHD.is_unique
+    assert set(ls.MaHD) == set(member_invoices.MaHD)
+    assert not hd.loc[hd.MaHV.isna(), "MaHD"].isin(ls.MaHD).any()
+    ledger_by_invoice = ls.set_index("MaHD")
+    invoice_by_id = member_invoices.set_index("MaHD")
+    assert (ledger_by_invoice.MaHV.reindex(invoice_by_id.index).values == invoice_by_id.MaHV.values).all()
+    expected_points = (invoice_by_id.TongTien // POINT_UNIT).astype(np.int64)
+    assert (ledger_by_invoice.DiemCong.reindex(invoice_by_id.index).values == expected_points.values).all()
     reg = hv.set_index("MaHV").NgayDangKy.astype("datetime64[ns]")
-    m = hd.dropna(subset=["MaHV"])
-    assert (pd.to_datetime(m.NgayLap).dt.normalize().values >= reg.reindex(m.MaHV).values).all()
+    assert (pd.to_datetime(member_invoices.NgayLap).dt.normalize().values >= reg.reindex(member_invoices.MaHV).values).all()
+    invoice_dates = pd.DatetimeIndex(hd.NgayLap)
+    as_of = pd.Timestamp(DATA_END) + pd.Timedelta(days=1) - pd.Timedelta(seconds=1)
+    window_start = as_of - pd.DateOffset(months=12)
+    in_window = (invoice_dates >= window_start) & (invoice_dates <= as_of)
+    member_indexes = member_invoices.index.to_numpy()
+    mem_by_invoice = pd.Series(hv.index.to_numpy(), index=hv.MaHV).reindex(member_invoices.MaHV).to_numpy()
+    in_window_members = in_window[member_indexes]
+    expected_spend = np.bincount(
+        mem_by_invoice[in_window_members],
+        weights=member_invoices.TongTien.to_numpy()[in_window_members],
+        minlength=len(hv),
+    ).astype(np.int64)
+    expected_points_total = np.bincount(
+        mem_by_invoice,
+        weights=expected_points.to_numpy(),
+        minlength=len(hv),
+    ).astype(np.int64)
+    assert (hv.TongChiTieuNam.to_numpy() == expected_spend).all()
+    assert (hv.DiemLoyalty.to_numpy() == expected_points_total).all()
+    thresholds = t["HANG_HOI_VIEN"].sort_values("NguongChiTieuToiThieu")
+    expected_rank = np.select(
+        [expected_spend >= thresholds.NguongChiTieuToiThieu.iloc[-1],
+         expected_spend >= thresholds.NguongChiTieuToiThieu.iloc[-2]],
+        [thresholds.MaHang.iloc[-1], thresholds.MaHang.iloc[-2]],
+        thresholds.MaHang.iloc[0],
+    )
+    assert (hv.MaHang.to_numpy() == expected_rank).all()
     assert not lh.duplicated(["MaPT", "ThoiGianBatDau"]).any()
+    assert lh.MaHV.isin(hv.MaHV).all()
+    assert lh.MaPT.isin(t["NHAN_VIEN"].MaNV).all()
+    assert lh.MaCN.isin(t["CHI_NHANH"].MaCN).all()
     assert (lh.ThoiGianBatDau < lh.ThoiGianKetThuc).all()
+    appointment_reg = reg.reindex(lh.MaHV).to_numpy()
+    assert (pd.to_datetime(lh.ThoiGianBatDau).dt.normalize().values >= appointment_reg).all()
+    assert (pd.to_datetime(lh.NgayTao).values >= appointment_reg).all()
+    assert (pd.to_datetime(lh.NgayTao).values <= pd.to_datetime(lh.ThoiGianBatDau).values).all()
     assert ci.MaYeuCau.is_unique
+    assert ci.MaHV.isin(hv.MaHV).all()
+    assert ci.MaCN.isin(t["CHI_NHANH"].MaCN).all()
     ok = ci.ThoiGianRa.notna()
     assert (ci.ThoiGianRa[ok] >= ci.ThoiGianVao[ok]).all()
+    assert ci.loc[ok, "LyDoTuChoi"].isna().all()
+    assert ci.loc[~ok, "LyDoTuChoi"].notna().all()
+    assert ci.loc[~ok, ["ThoiGianVao", "ThoiGianRa"]].isna().all().all()
     cr = ci.dropna(subset=["ThoiGianVao"])
     assert (pd.to_datetime(cr.ThoiGianVao).dt.normalize().values >= reg.reindex(cr.MaHV).values).all()
     print("OK - mọi kiểm tra ràng buộc đều đạt.")
@@ -320,34 +378,52 @@ def verify(t):
 # ------------------------------------------------------------------ loading
 LOAD_ORDER = ["HANG_HOI_VIEN", "CHI_NHANH", "NHAN_VIEN", "SAN_PHAM", "GOI_DICH_VU", "HOI_VIEN",
               "TON_KHO", "HOA_DON", "CHI_TIET_HOA_DON", "LICH_SU_DIEM", "LICH_HEN_PT", "CHECK_IN"]
+RESET_ONLY_TABLES = ["NHAT_KY_DOI_SOAT", "TH_DOANH_THU_ITEM_NGAY", "TH_DOANH_THU_NGAY"]
 
 
 def to_rows(df):
-    obj = df.astype(object)
-    obj = obj.where(df.notna(), None)
+    columns = []
     for c in df.columns:
-        if str(df[c].dtype).startswith("datetime64"):
-            obj[c] = [None if pd.isna(v) else v.to_pydatetime() for v in df[c]]
-    return list(obj.itertuples(index=False, name=None))
+        series = df[c]
+        if str(series.dtype).startswith("datetime64"):
+            values = [None if pd.isna(v) else v.to_pydatetime() for v in series]
+        else:
+            values = [None if pd.isna(v) else v for v in series.astype(object)]
+        columns.append(values)
+    return list(zip(*columns))
 
 
 def load_sql(tables, conn_str, batch=50_000):
     import pyodbc
     cn = pyodbc.connect(conn_str, autocommit=False)
-    cur = cn.cursor()
-    cur.fast_executemany = True
-    for name in reversed(LOAD_ORDER):                                    # xóa dữ liệu cũ đúng thứ tự FK
-        cur.execute(f"DELETE FROM {name}")
-    cn.commit()
-    for name in LOAD_ORDER:
-        df = tables[name]
-        sql = f"INSERT INTO {name} ({','.join(df.columns)}) VALUES ({','.join('?' * len(df.columns))})"
-        rows = to_rows(df)
-        for i in range(0, len(rows), batch):
-            cur.executemany(sql, rows[i:i + batch])
+    try:
+        cur = cn.cursor()
+        cur.fast_executemany = True
+        for name in RESET_ONLY_TABLES:
+            cur.execute(f"DELETE FROM dbo.{name}")
+        for name in reversed(LOAD_ORDER):
+            cur.execute(f"DELETE FROM dbo.{name}")
+        for name in LOAD_ORDER:
+            df = tables[name]
+            sql = f"INSERT INTO dbo.{name} ({','.join(df.columns)}) VALUES ({','.join('?' * len(df.columns))})"
+            for i in range(0, len(df), batch):
+                rows = to_rows(df.iloc[i:i + batch])
+                cur.executemany(sql, rows)
+            print(f"  staged {name:<18} {len(df):>8,}")
+
+        as_of = pd.Timestamp(DATA_END) + pd.Timedelta(days=1) - pd.Timedelta(seconds=1)
+        cur.execute("EXEC dbo.sp_DoiSoatDem @AsOf = ?", as_of.to_pydatetime())
+        print("  refreshed NHAT_KY_DOI_SOAT via sp_DoiSoatDem")
+        cur.execute("EXEC dbo.sp_DoiSoatTongHop @SoNgay = ?", 3650)
+        print("  refreshed TH_DOANH_THU_NGAY and TH_DOANH_THU_ITEM_NGAY")
+
         cn.commit()
-        print(f"  loaded {name:<18} {len(rows):>8,}")
-    cn.close()
+        print("Nạp dữ liệu hoàn tất; đã commit toàn bộ giao dịch.")
+    except Exception:
+        cn.rollback()
+        raise
+    finally:
+        cn.close()
 
 
 # --------------------------------------------------------------------- main
@@ -358,12 +434,23 @@ def main():
     ap.add_argument("--scale", type=float, default=1.0, help="hệ số quy mô (0.1 = 10%%)")
     ap.add_argument("--seed", type=int, default=SEED)
     a = ap.parse_args()
+    if not np.isfinite(a.scale) or a.scale <= 0:
+        ap.error("--scale phải là số hữu hạn lớn hơn 0.")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
 
     rng = np.random.default_rng(a.seed)
     fake = Faker("vi_VN")
     Faker.seed(a.seed)
-    n_hv, n_hd = int(100_000 * a.scale), int(150_000 * a.scale)
+    n_hv, n_hd = int(100_000 * a.scale), int(900_000 * a.scale)
     n_lh, n_ci = int(100_000 * a.scale), int(350_000 * a.scale)
+    if n_hv == 0 or n_hd == 0:
+        ap.error("--scale quá nhỏ; cần tạo ít nhất một hội viên và một hóa đơn.")
+    slot_capacity = N_BRANCH * PT_PER_BR * (
+        int((BOOKING_END - DATA_START).astype(int)) + 1
+    ) * (len(HOURS) - 1)
+    if n_lh > slot_capacity:
+        ap.error(f"--scale tạo {n_lh:,} lịch hẹn, vượt sức chứa {slot_capacity:,} khung giờ PT.")
 
     t0 = time.time()
     hang, cn, nv, nv_full, sp, goi, tk = gen_catalog(rng, fake)
