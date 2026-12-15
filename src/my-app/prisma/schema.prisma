@@ -1,0 +1,296 @@
+generator client {
+  provider        = "prisma-client"
+  output          = "../generated/prisma"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "sqlserver"
+}
+
+model BANG_LUONG_THANG {
+  MaNV              Int
+  Thang             Int                 @db.TinyInt
+  Nam               Int                 @db.SmallInt
+  LuongCoBan        Decimal             @db.Decimal(18, 2)
+  TongHoaHong       Decimal             @default(0, map: "DF_BLT_HoaHong") @db.Decimal(18, 2)
+  TongThucLanh      Decimal             @db.Decimal(18, 2)
+  NHAN_VIEN         NHAN_VIEN           @relation(fields: [MaNV], references: [MaNV], onUpdate: NoAction, map: "FK_BLT_NV")
+  CHI_TIET_HOA_HONG CHI_TIET_HOA_HONG[]
+
+  @@id([MaNV, Thang, Nam], map: "PK_BANG_LUONG_THANG")
+}
+
+model CHECK_IN {
+  MaCheckIn   Int       @id(clustered: false, map: "PK_CHECK_IN") @default(autoincrement())
+  MaHV        Int
+  MaTB        Int
+  MaCN        Int
+  ThoiGianVao DateTime  @default(dbgenerated("sysdatetime()"), map: "DF_CHECKIN_Vao")
+  ThoiGianRa  DateTime?
+  CHI_NHANH   CHI_NHANH @relation(fields: [MaCN], references: [MaCN], onUpdate: NoAction, map: "FK_CHECKIN_CN")
+  HOI_VIEN    HOI_VIEN  @relation(fields: [MaHV], references: [MaHV], onUpdate: NoAction, map: "FK_CHECKIN_HV")
+  THIET_BI    THIET_BI  @relation(fields: [MaTB], references: [MaTB], onUpdate: NoAction, map: "FK_CHECKIN_TB")
+
+  @@unique([ThoiGianVao, MaCheckIn], map: "CX_CHECK_IN_ThoiGianVao", clustered: true)
+  @@index([MaCN, ThoiGianVao], map: "IX_CHECKIN_CN_TIME")
+  @@index([MaHV, ThoiGianVao(sort: Desc)], map: "IX_CHECKIN_HV_MO", where: raw("([ThoiGianRa] IS NULL)"))
+}
+
+model CHI_NHANH {
+  MaCN              Int                 @id(map: "PK_CHI_NHANH") @default(autoincrement())
+  TenCN             String              @db.NVarChar(100)
+  DiaChi            String?             @db.NVarChar(255)
+  SDT               String?             @db.VarChar(15)
+  GioMoCua          DateTime?           @db.Time
+  GioDongCua        DateTime?           @db.Time
+  MaCNCode          String              @unique(map: "UQ_CHI_NHANH_MaCNCode") @db.VarChar(20)
+  TrangThai         String              @default("active", map: "DF_CHI_NHANH_TrangThai") @db.NVarChar(20)
+  CHECK_IN          CHECK_IN[]
+  CHI_TIET_HOA_HONG CHI_TIET_HOA_HONG[]
+  CN_DICH_VU        CN_DICH_VU[]
+  HOA_DON           HOA_DON[]
+  LICH_HEN_PT       LICH_HEN_PT[]
+  LICH_SU_CONG_TAC  LICH_SU_CONG_TAC[]
+  NHAN_VIEN         NHAN_VIEN[]
+  TH_DOANH_THU_NGAY TH_DOANH_THU_NGAY[]
+  THIET_BI          THIET_BI[]
+  TON_KHO           TON_KHO[]
+}
+
+model CHI_TIET_HOA_DON {
+  MaHD             Int
+  MaGoi            Int
+  MaHVGoi          Int?
+  SoLuong          Int               @default(1, map: "DF_CTHD_SoLuong")
+  DonGia           Decimal           @db.Decimal(18, 2)
+  GiamGia          Decimal           @default(0, map: "DF_CTHD_GiamGia") @db.Decimal(18, 2)
+  TongTien         Decimal           @db.Decimal(18, 2)
+  GOI_DICH_VU      GOI_DICH_VU       @relation(fields: [MaGoi], references: [MaGoi], onUpdate: NoAction, map: "FK_CTHD_GOI")
+  HOA_DON          HOA_DON           @relation(fields: [MaHD], references: [MaHD], onUpdate: NoAction, map: "FK_CTHD_HD")
+  HOC_VIEN_GOI_TAP HOC_VIEN_GOI_TAP? @relation(fields: [MaHVGoi], references: [MaHVGoi], onDelete: NoAction, onUpdate: NoAction, map: "FK_CTHD_HVGOI")
+
+  @@id([MaHD, MaGoi], map: "PK_CHI_TIET_HOA_DON")
+}
+
+model CHI_TIET_HOA_HONG {
+  MaNV             Int
+  Thang            Int              @db.TinyInt
+  Nam              Int              @db.SmallInt
+  MaCN             Int
+  MaChinhSach      Int
+  SoBuoi           Int
+  DonGia           Decimal          @db.Decimal(18, 2)
+  ThanhTien        Decimal          @db.Decimal(18, 2)
+  BANG_LUONG_THANG BANG_LUONG_THANG @relation(fields: [MaNV, Thang, Nam], references: [MaNV, Thang, Nam], onUpdate: NoAction, map: "FK_CTHH_BLT")
+  CHI_NHANH        CHI_NHANH        @relation(fields: [MaCN], references: [MaCN], onUpdate: NoAction, map: "FK_CTHH_CN")
+  HOA_HONG_PT      HOA_HONG_PT      @relation(fields: [MaChinhSach], references: [MaChinhSach], onUpdate: NoAction, map: "FK_CTHH_HH")
+
+  @@id([MaNV, Thang, Nam, MaCN, MaChinhSach], map: "PK_CHI_TIET_HOA_HONG")
+  @@index([Nam, Thang, MaCN], map: "IX_CTHH_KY_CN")
+}
+
+model CN_DICH_VU {
+  MaCN      Int
+  MaDV      Int
+  CHI_NHANH CHI_NHANH @relation(fields: [MaCN], references: [MaCN], onUpdate: NoAction, map: "FK_CNDV_CN")
+  DICH_VU   DICH_VU   @relation(fields: [MaDV], references: [MaDV], onUpdate: NoAction, map: "FK_CNDV_DV")
+
+  @@id([MaCN, MaDV], map: "PK_CN_DICH_VU")
+}
+
+model DICH_VU {
+  MaDV       Int          @id(map: "PK_DICH_VU") @default(autoincrement())
+  TenDV      String       @db.NVarChar(150)
+  LoaiDV     String?      @db.NVarChar(50)
+  CN_DICH_VU CN_DICH_VU[]
+}
+
+model GOI_DICH_VU {
+  MaGoi            Int                @id(map: "PK_GOI_DICH_VU") @default(autoincrement())
+  TenGoi           String             @db.NVarChar(150)
+  LoaiGoi          String?            @db.NVarChar(50)
+  ThoiHanThang     Int
+  SoBuoiPT         Int                @default(0, map: "DF_GOI_SoBuoiPT")
+  GiaTien          Decimal            @db.Decimal(18, 2)
+  TrangThai        String             @db.NVarChar(30)
+  NgayTao          DateTime           @default(dbgenerated("sysdatetime()"), map: "DF_GOI_NgayTao")
+  CHI_TIET_HOA_DON CHI_TIET_HOA_DON[]
+  HOC_VIEN_GOI_TAP HOC_VIEN_GOI_TAP[]
+}
+
+model HANG_HOI_VIEN {
+  MaHang                Int        @id(map: "PK_HANG_HOI_VIEN") @default(autoincrement())
+  TenHang               String     @db.NVarChar(50)
+  NguongChiTieuToiThieu Decimal    @default(0, map: "DF_HANG_Nguong") @db.Decimal(18, 2)
+  HOI_VIEN              HOI_VIEN[]
+}
+
+model HOA_DON {
+  MaHD              Int                @id(map: "PK_HOA_DON") @default(autoincrement())
+  NgayLap           DateTime           @default(dbgenerated("sysdatetime()"), map: "DF_HD_NgayLap")
+  TongTien          Decimal            @default(0, map: "DF_HD_TongTien") @db.Decimal(18, 2)
+  MaHV              Int
+  MaNV              Int
+  MaCN              Int
+  HinhThucThanhToan String?            @db.NVarChar(40)
+  CHI_TIET_HOA_DON  CHI_TIET_HOA_DON[]
+  CHI_NHANH         CHI_NHANH          @relation(fields: [MaCN], references: [MaCN], onUpdate: NoAction, map: "FK_HD_CN")
+  HOI_VIEN          HOI_VIEN           @relation(fields: [MaHV], references: [MaHV], onUpdate: NoAction, map: "FK_HD_HV")
+  NHAN_VIEN         NHAN_VIEN          @relation(fields: [MaNV], references: [MaNV], onUpdate: NoAction, map: "FK_HD_NV")
+  LICH_SU_DIEM      LICH_SU_DIEM[]
+
+  @@index([NgayLap, MaCN], map: "IX_HD_Ngay_CN")
+}
+
+model HOA_HONG_PT {
+  MaChinhSach       Int                 @id(map: "PK_HOA_HONG_PT") @default(autoincrement())
+  MucHoaHongBuoi    Decimal             @db.Decimal(18, 2)
+  NgayHieuLuc       DateTime            @db.Date
+  CHI_TIET_HOA_HONG CHI_TIET_HOA_HONG[]
+}
+
+model HOC_VIEN_GOI_TAP {
+  MaHVGoi          Int                @id(map: "PK_HOC_VIEN_GOI_TAP") @default(autoincrement())
+  MaHV             Int
+  MaGoi            Int
+  NgayBatDau       DateTime           @db.Date
+  NgayHetHan       DateTime           @db.Date
+  SoBuoiPTConLai   Int                @default(0, map: "DF_HVGOI_SoBuoi")
+  TrangThai        String             @db.NVarChar(30)
+  CHI_TIET_HOA_DON CHI_TIET_HOA_DON[]
+  GOI_DICH_VU      GOI_DICH_VU        @relation(fields: [MaGoi], references: [MaGoi], onUpdate: NoAction, map: "FK_HVGOI_GOI")
+  HOI_VIEN         HOI_VIEN           @relation(fields: [MaHV], references: [MaHV], onUpdate: NoAction, map: "FK_HVGOI_HV")
+
+  @@index([NgayHetHan, SoBuoiPTConLai], map: "IX_HV_GOI_TAP_SapHetHan", where: raw("([TrangThai]=N'ConHieuLuc')"))
+  @@index([MaHV, NgayHetHan], map: "IX_HVGoi_CheckIn", where: raw("([TrangThai]=N'ConHieuLuc')"))
+}
+
+model HOI_VIEN {
+  MaHV             Int                @id(map: "PK_HOI_VIEN") @default(autoincrement())
+  HoTen            String             @db.NVarChar(100)
+  SDT              String?            @db.VarChar(15)
+  Email            String?            @unique(map: "UX_HOI_VIEN_Email_NotNull", where: raw("([Email] IS NOT NULL)")) @db.VarChar(254)
+  CCCD             String?            @unique(map: "UX_HOI_VIEN_CCCD_NotNull", where: raw("([CCCD] IS NOT NULL)")) @db.VarChar(12)
+  GioiTinh         String?            @db.NVarChar(10)
+  NgaySinh         DateTime?          @db.Date
+  NgayDangKy       DateTime           @default(dbgenerated("CONVERT([date],getdate())"), map: "DF_HV_NgayDK") @db.Date
+  TongChiTieuNam   Decimal            @default(0, map: "DF_HV_ChiTieu") @db.Decimal(18, 2)
+  MaHang           Int?
+  DiemLoyalty      Int                @default(0, map: "DF_HV_Diem")
+  CHECK_IN         CHECK_IN[]
+  HOA_DON          HOA_DON[]
+  HOC_VIEN_GOI_TAP HOC_VIEN_GOI_TAP[]
+  HANG_HOI_VIEN    HANG_HOI_VIEN?     @relation(fields: [MaHang], references: [MaHang], onDelete: NoAction, onUpdate: NoAction, map: "FK_HV_HANG")
+  LICH_HEN_PT      LICH_HEN_PT[]
+  LICH_SU_DIEM     LICH_SU_DIEM[]
+}
+
+model LICH_HEN_PT {
+  MaLH       Int       @id(map: "PK_LICH_HEN_PT") @default(autoincrement())
+  MaPT       Int
+  MaHV       Int
+  MaCN       Int
+  NgayGio    DateTime  @db.Date
+  GioBatDau  DateTime  @db.Time
+  GioKetThuc DateTime  @db.Time
+  TrangThai  String    @db.NVarChar(30)
+  CHI_NHANH  CHI_NHANH @relation(fields: [MaCN], references: [MaCN], onUpdate: NoAction, map: "FK_LHPT_CN")
+  HOI_VIEN   HOI_VIEN  @relation(fields: [MaHV], references: [MaHV], onUpdate: NoAction, map: "FK_LHPT_HV")
+  NHAN_VIEN  NHAN_VIEN @relation(fields: [MaPT], references: [MaNV], onUpdate: NoAction, map: "FK_LHPT_PT")
+
+  @@unique([MaPT, NgayGio, GioBatDau], map: "UX_LICH_HEN_PT_NoDoubleBooking", where: raw("([TrangThai] IN (N'DaDat', N'DaHoanThanh'))"))
+  @@index([MaHV, NgayGio(sort: Desc), GioBatDau(sort: Desc)], map: "IX_LICH_HEN_PT_MaHV_ThoiGian")
+  @@index([MaPT, NgayGio, GioBatDau], map: "IX_LICH_HEN_PT_MaPT_ThoiGian")
+}
+
+model LICH_SU_CONG_TAC {
+  MaNV        Int       @unique(map: "UQ_LSCT_MOT_GIAI_DOAN_MO", where: raw("([NgayKetThuc] IS NULL)"))
+  NgayBatDau  DateTime  @db.Date
+  MaCN        Int
+  ChucVu      String?   @db.NVarChar(50)
+  NgayKetThuc DateTime? @db.Date
+  CHI_NHANH   CHI_NHANH @relation(fields: [MaCN], references: [MaCN], onUpdate: NoAction, map: "FK_LSCT_CN")
+  NHAN_VIEN   NHAN_VIEN @relation(fields: [MaNV], references: [MaNV], onUpdate: NoAction, map: "FK_LSCT_NV")
+
+  @@id([MaNV, NgayBatDau], map: "PK_LICH_SU_CONG_TAC")
+  @@index([MaCN, NgayBatDau], map: "IX_LSCT_MACN_THOIGIAN")
+}
+
+model LICH_SU_DIEM {
+  MaLS     Int      @id(map: "PK_LICH_SU_DIEM") @default(autoincrement())
+  ThoiDiem DateTime @default(dbgenerated("sysdatetime()"), map: "DF_LSDiem_ThoiDiem")
+  DiemCong Int
+  MaHD     Int?
+  MaHV     Int
+  HOA_DON  HOA_DON? @relation(fields: [MaHD], references: [MaHD], onDelete: NoAction, onUpdate: NoAction, map: "FK_LSDiem_HD")
+  HOI_VIEN HOI_VIEN @relation(fields: [MaHV], references: [MaHV], onUpdate: NoAction, map: "FK_LSDiem_HV")
+}
+
+model LICH_SU_LUONG {
+  MaNV           Int       @unique(map: "UQ_LSL_MOT_MUC_LUONG_MO", where: raw("([NgayHetHieuLuc] IS NULL)"))
+  NgayHieuLuc    DateTime  @db.Date
+  MucLuong       Decimal   @db.Decimal(18, 2)
+  NgayHetHieuLuc DateTime? @db.Date
+  NHAN_VIEN      NHAN_VIEN @relation(fields: [MaNV], references: [MaNV], onUpdate: NoAction, map: "FK_LSL_NV")
+
+  @@id([MaNV, NgayHieuLuc], map: "PK_LICH_SU_LUONG")
+  @@index([MaNV, NgayHieuLuc(sort: Desc)], map: "IX_LSL_MaNV_Ngay")
+}
+
+model NHAN_VIEN {
+  MaNV             Int                @id(map: "PK_NHAN_VIEN") @default(autoincrement())
+  MaCN             Int
+  HoTen            String             @db.NVarChar(100)
+  SDT              String?            @db.VarChar(15)
+  ChucVu           String?            @db.NVarChar(50)
+  NgayVaoLam       DateTime           @db.Date
+  TrangThai        String             @db.NVarChar(30)
+  LuongCoBan       Decimal            @default(0, map: "DF_NV_Luong") @db.Decimal(18, 2)
+  BANG_LUONG_THANG BANG_LUONG_THANG[]
+  HOA_DON          HOA_DON[]
+  LICH_HEN_PT      LICH_HEN_PT[]
+  LICH_SU_CONG_TAC LICH_SU_CONG_TAC?
+  LICH_SU_LUONG    LICH_SU_LUONG?
+  CHI_NHANH        CHI_NHANH          @relation(fields: [MaCN], references: [MaCN], onUpdate: NoAction, map: "FK_NV_CHI_NHANH")
+
+  @@index([MaCN, ChucVu], map: "IX_NV_MACN_CHUCVU")
+}
+
+model SAN_PHAM {
+  MaSP           Int       @id(map: "PK_SAN_PHAM") @default(autoincrement())
+  MucTonToiThieu Int       @default(0, map: "DF_SP_MucTon")
+  GiaBan         Decimal   @db.Decimal(18, 2)
+  Loai           String?   @db.NVarChar(50)
+  TenSP          String    @db.NVarChar(150)
+  TON_KHO        TON_KHO[]
+}
+
+model TH_DOANH_THU_NGAY {
+  Ngay      DateTime  @db.Date
+  MaCN      Int
+  SoHoaDon  Int       @default(0, map: "DF_TDT_SoHD")
+  DoanhThu  Decimal   @default(0, map: "DF_TDT_DoanhThu") @db.Decimal(18, 2)
+  CHI_NHANH CHI_NHANH @relation(fields: [MaCN], references: [MaCN], onUpdate: NoAction, map: "FK_TDT_CN")
+
+  @@id([Ngay, MaCN], map: "PK_TH_DOANH_THU_NGAY")
+}
+
+model THIET_BI {
+  MaTB      Int        @id(map: "PK_THIET_BI") @default(autoincrement())
+  MaCN      Int
+  TenTB     String     @db.NVarChar(150)
+  LoaiTB    String?    @db.NVarChar(50)
+  CHECK_IN  CHECK_IN[]
+  CHI_NHANH CHI_NHANH  @relation(fields: [MaCN], references: [MaCN], onUpdate: NoAction, map: "FK_TB_CN")
+}
+
+model TON_KHO {
+  MaSP       Int
+  MaCN       Int
+  SoLuongTon Int       @default(0, map: "DF_TONKHO_SoLuong")
+  CHI_NHANH  CHI_NHANH @relation(fields: [MaCN], references: [MaCN], onUpdate: NoAction, map: "FK_TONKHO_CN")
+  SAN_PHAM   SAN_PHAM  @relation(fields: [MaSP], references: [MaSP], onUpdate: NoAction, map: "FK_TONKHO_SP")
+
+  @@id([MaSP, MaCN], map: "PK_TON_KHO")
+}

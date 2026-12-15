@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# FitLife Hub — Quản lý chi nhánh
 
-## Getting Started
+Trang quản lý chi nhánh chạy trên Next.js, React, Tailwind CSS và Prisma 7 với SQL Server. Trình duyệt gọi Next.js API; Prisma và `DATABASE_URL` chỉ được dùng phía server.
 
-First, run the development server:
+## Database
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Database mẫu được tạo bằng `..\..\data\DATA.sql`. Cấu hình `DATABASE_URL` trong `.env` để trỏ tới database `FitLifeHub`, sau đó chạy một lần phần mở rộng cần cho trang quản lý:
+
+```powershell
+npx prisma db execute --file prisma/manual/branch-management.sql
+npx prisma db pull
+npx prisma generate
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Script bổ sung mã chi nhánh duy nhất và trạng thái hoạt động, giữ nguyên các bản ghi hiện có. Không chạy lại `DATA.sql` trên database đã có bảng.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Chạy ứng dụng
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```powershell
+npm install
+npm run dev
+```
 
-## Learn More
+Mở [http://localhost:3000](http://localhost:3000).
 
-To learn more about Next.js, take a look at the following resources:
+## Kiểm tra
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```powershell
+npm test
+npm run lint
+npm run build
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Cấu trúc chính
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `app/`: route giao diện và API `/api/branches`.
+- `src/components/`: layout, danh sách chi nhánh, drawer và các thành phần giao diện.
+- `src/features/BranchManagementPage.tsx`: trang quản lý và điều phối tương tác.
+- `src/hooks/`: nạp dữ liệu, debounce tìm kiếm và hành vi dialog.
+- `src/services/branchService.ts`: lớp HTTP CRUD, tách khỏi giao diện.
+- `src/server/branchRepository.ts`: truy vấn SQL Server và ánh xạ dữ liệu.
+- `src/data/seedBranches.ts`, `src/types/`, `src/utils/`: dữ liệu mẫu, kiểu dữ liệu và logic dùng chung.
