@@ -1,15 +1,236 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
+// Schema cho FitLifeHub (SQL Server). Cơ sở dữ liệu tạo bằng data/DATA.sql + data/01_bo_sung_schema.sql
+// => KHÔNG chạy `prisma migrate`/`db push`; chỉ cần `npx prisma generate`.
 generator client {
   provider = "prisma-client"
   output   = "../generated/prisma"
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "sqlserver"
   url      = env("DATABASE_URL")
+}
+
+model ChiNhanh {
+  MaCN   Int     @id @default(autoincrement())
+  TenCN  String  @db.NVarChar(100)
+  DiaChi String? @db.NVarChar(255)
+  SDT    String? @db.VarChar(15)
+
+  NhanVien    NhanVien[]
+  HoaDon      HoaDon[]
+  DonDatTruoc DonDatTruoc[]
+  TonKho      TonKho[]
+
+  @@map("CHI_NHANH")
+}
+
+model HangHoiVien {
+  MaHang                Int     @id @default(autoincrement())
+  TenHang               String  @db.NVarChar(50)
+  NguongChiTieuToiThieu Decimal @default(0) @db.Decimal(18, 2)
+
+  HoiVien HoiVien[]
+
+  @@map("HANG_HOI_VIEN")
+}
+
+model GoiDichVu {
+  MaGoi        Int      @id @default(autoincrement())
+  TenGoi       String   @db.NVarChar(150)
+  LoaiGoi      String?  @db.NVarChar(50)
+  ThoiHanThang Int
+  SoBuoiPT     Int      @default(0)
+  GiaTien      Decimal  @db.Decimal(18, 2)
+  TrangThai    String   @db.NVarChar(30)
+  NgayTao      DateTime @default(dbgenerated("sysdatetime()")) @db.DateTime2
+
+  HocVienGoiTap HocVienGoiTap[]
+  ChiTietHoaDon ChiTietHoaDon[]
+
+  @@map("GOI_DICH_VU")
+}
+
+model SanPham {
+  MaSP           Int     @id @default(autoincrement())
+  MucTonToiThieu Int     @default(0)
+  GiaBan         Decimal @db.Decimal(18, 2)
+  Loai           String? @db.NVarChar(50)
+  TenSP          String  @db.NVarChar(150)
+
+  TonKho             TonKho[]
+  ChiTietHoaDonSP    ChiTietHoaDonSP[]
+  ChiTietDonDatTruoc ChiTietDonDatTruoc[]
+
+  @@map("SAN_PHAM")
+}
+
+model NhanVien {
+  MaNV       Int      @id @default(autoincrement())
+  MaCN       Int
+  HoTen      String   @db.NVarChar(100)
+  SDT        String?  @db.VarChar(15)
+  ChucVu     String?  @db.NVarChar(50)
+  NgayVaoLam DateTime @db.Date
+  TrangThai  String   @db.NVarChar(30)
+  LuongCoBan Decimal  @default(0) @db.Decimal(18, 2)
+
+  ChiNhanh    ChiNhanh      @relation(fields: [MaCN], references: [MaCN], onDelete: NoAction, onUpdate: NoAction)
+  HoaDon      HoaDon[]
+  DonDatTruoc DonDatTruoc[]
+
+  @@index([MaCN, ChucVu])
+  @@map("NHAN_VIEN")
+}
+
+model HoiVien {
+  MaHV           Int       @id @default(autoincrement())
+  HoTen          String    @db.NVarChar(100)
+  SDT            String?   @db.VarChar(15)
+  Email          String?   @db.VarChar(254)
+  CCCD           String?   @db.VarChar(12)
+  GioiTinh       String?   @db.NVarChar(10)
+  NgaySinh       DateTime? @db.Date
+  NgayDangKy     DateTime  @default(dbgenerated("(CONVERT([date],getdate()))")) @db.Date
+  TongChiTieuNam Decimal   @default(0) @db.Decimal(18, 2)
+  MaHang         Int?
+  DiemLoyalty    Int       @default(0)
+
+  HangHoiVien   HangHoiVien?    @relation(fields: [MaHang], references: [MaHang], onDelete: NoAction, onUpdate: NoAction)
+  HocVienGoiTap HocVienGoiTap[]
+  HoaDon        HoaDon[]
+  DonDatTruoc   DonDatTruoc[]
+  LichSuDiem    LichSuDiem[]
+
+  @@map("HOI_VIEN")
+}
+
+model HocVienGoiTap {
+  MaHVGoi        Int      @id @default(autoincrement())
+  MaHV           Int
+  MaGoi          Int
+  NgayBatDau     DateTime @db.Date
+  NgayHetHan     DateTime @db.Date
+  SoBuoiPTConLai Int      @default(0)
+  TrangThai      String   @db.NVarChar(30)
+
+  HoiVien       HoiVien         @relation(fields: [MaHV], references: [MaHV], onDelete: NoAction, onUpdate: NoAction)
+  GoiDichVu     GoiDichVu       @relation(fields: [MaGoi], references: [MaGoi], onDelete: NoAction, onUpdate: NoAction)
+  ChiTietHoaDon ChiTietHoaDon[]
+
+  @@map("HOC_VIEN_GOI_TAP")
+}
+
+model TonKho {
+  MaSP       Int
+  MaCN       Int
+  SoLuongTon Int @default(0)
+
+  SanPham  SanPham  @relation(fields: [MaSP], references: [MaSP], onDelete: NoAction, onUpdate: NoAction)
+  ChiNhanh ChiNhanh @relation(fields: [MaCN], references: [MaCN], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([MaSP, MaCN])
+  @@map("TON_KHO")
+}
+
+model HoaDon {
+  MaHD              Int      @id @default(autoincrement())
+  NgayLap           DateTime @default(dbgenerated("sysdatetime()")) @db.DateTime2
+  TongTien          Decimal  @default(0) @db.Decimal(18, 2)
+  MaHV              Int
+  MaNV              Int
+  MaCN              Int
+  HinhThucThanhToan String?  @db.NVarChar(40)
+  // Cột bổ sung (01_bo_sung_schema.sql): % giảm giá trên toàn hóa đơn
+  GiamGiaPhanTram   Decimal  @default(0) @db.Decimal(5, 2)
+
+  HoiVien         HoiVien           @relation(fields: [MaHV], references: [MaHV], onDelete: NoAction, onUpdate: NoAction)
+  NhanVien        NhanVien          @relation(fields: [MaNV], references: [MaNV], onDelete: NoAction, onUpdate: NoAction)
+  ChiNhanh        ChiNhanh          @relation(fields: [MaCN], references: [MaCN], onDelete: NoAction, onUpdate: NoAction)
+  ChiTietHoaDon   ChiTietHoaDon[]
+  ChiTietHoaDonSP ChiTietHoaDonSP[]
+  DonDatTruoc     DonDatTruoc[]
+  LichSuDiem      LichSuDiem[]
+
+  @@index([NgayLap, MaCN])
+  @@map("HOA_DON")
+}
+
+// Dòng hóa đơn của GÓI TẬP (có sẵn trong DATA.sql)
+model ChiTietHoaDon {
+  MaHD     Int
+  MaGoi    Int
+  MaHVGoi  Int?
+  SoLuong  Int     @default(1)
+  DonGia   Decimal @db.Decimal(18, 2)
+  GiamGia  Decimal @default(0) @db.Decimal(18, 2)
+  TongTien Decimal @db.Decimal(18, 2)
+
+  HoaDon        HoaDon         @relation(fields: [MaHD], references: [MaHD], onDelete: NoAction, onUpdate: NoAction)
+  GoiDichVu     GoiDichVu      @relation(fields: [MaGoi], references: [MaGoi], onDelete: NoAction, onUpdate: NoAction)
+  HocVienGoiTap HocVienGoiTap? @relation(fields: [MaHVGoi], references: [MaHVGoi], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([MaHD, MaGoi])
+  @@map("CHI_TIET_HOA_DON")
+}
+
+// Dòng hóa đơn của SẢN PHẨM BÁN LẺ (bảng bổ sung - 01_bo_sung_schema.sql)
+model ChiTietHoaDonSP {
+  MaHD      Int
+  MaSP      Int
+  SoLuong   Int
+  DonGia    Decimal @db.Decimal(18, 2)
+  ThanhTien Decimal @db.Decimal(18, 2)
+
+  HoaDon  HoaDon  @relation(fields: [MaHD], references: [MaHD], onDelete: NoAction, onUpdate: NoAction)
+  SanPham SanPham @relation(fields: [MaSP], references: [MaSP], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([MaHD, MaSP])
+  @@map("CHI_TIET_HOA_DON_SP")
+}
+
+model LichSuDiem {
+  MaLS     Int      @id @default(autoincrement())
+  ThoiDiem DateTime @default(dbgenerated("sysdatetime()")) @db.DateTime2
+  DiemCong Int
+  MaHD     Int?
+  MaHV     Int
+
+  HoaDon  HoaDon? @relation(fields: [MaHD], references: [MaHD], onDelete: NoAction, onUpdate: NoAction)
+  HoiVien HoiVien @relation(fields: [MaHV], references: [MaHV], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("LICH_SU_DIEM")
+}
+
+// Đơn khách đặt trước (03_don_dat_truoc.sql): ChoXacNhan -> DaXacNhan -> DaHoanTat (hoặc TuChoi)
+model DonDatTruoc {
+  MaDon      Int       @id @default(autoincrement())
+  MaHV       Int
+  MaCN       Int
+  NgayDat    DateTime  @default(dbgenerated("sysdatetime()")) @db.DateTime2
+  TrangThai  String    @default("ChoXacNhan") @db.NVarChar(20)
+  LyDoTuChoi String?   @db.NVarChar(255)
+  MaNVXuLy   Int?
+  NgayXuLy   DateTime? @db.DateTime2
+  MaHD       Int?
+
+  HoiVien  HoiVien              @relation(fields: [MaHV], references: [MaHV], onDelete: NoAction, onUpdate: NoAction)
+  ChiNhanh ChiNhanh             @relation(fields: [MaCN], references: [MaCN], onDelete: NoAction, onUpdate: NoAction)
+  NhanVien NhanVien?            @relation(fields: [MaNVXuLy], references: [MaNV], onDelete: NoAction, onUpdate: NoAction)
+  HoaDon   HoaDon?              @relation(fields: [MaHD], references: [MaHD], onDelete: NoAction, onUpdate: NoAction)
+  ChiTiet  ChiTietDonDatTruoc[]
+
+  @@index([MaCN, TrangThai, NgayDat(sort: Desc)])
+  @@map("DON_DAT_TRUOC")
+}
+
+model ChiTietDonDatTruoc {
+  MaDon   Int
+  MaSP    Int
+  SoLuong Int
+
+  DonDatTruoc DonDatTruoc @relation(fields: [MaDon], references: [MaDon], onDelete: NoAction, onUpdate: NoAction)
+  SanPham     SanPham     @relation(fields: [MaSP], references: [MaSP], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([MaDon, MaSP])
+  @@map("CHI_TIET_DON_DAT_TRUOC")
 }
