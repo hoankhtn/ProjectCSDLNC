@@ -26,6 +26,42 @@ GO
 CREATE PARTITION SCHEME ps_CheckIn_TheoThang
 AS PARTITION pf_CheckIn_TheoThang ALL TO ([PRIMARY]);
 GO
+-- Thu tuc mo them partition theo thang; can chay truoc khi nap du lieu thang moi.
+CREATE PROCEDURE dbo.sp_TaoPartitionCheckInThangMoi
+    @NgayDauThang DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @NgayDauThang IS NULL
+        THROW 51082, N'Ngay dau thang khong duoc NULL.', 1;
+    IF DAY(@NgayDauThang) <> 1
+        THROW 51080, N'Ngay mo partition phai la ngay dau thang.', 1;
+
+    DECLARE @BoundaryExists BIT = 0, @MaxBoundary DATE, @Sql NVARCHAR(MAX);
+    SELECT @BoundaryExists = 1
+    FROM sys.partition_functions pf
+    JOIN sys.partition_range_values prv ON prv.function_id = pf.function_id
+    WHERE pf.name = N'pf_CheckIn_TheoThang'
+      AND CONVERT(date, prv.value) = @NgayDauThang;
+    IF @BoundaryExists = 1
+    BEGIN
+        SELECT N'Partition boundary da ton tai.' AS KetQua;
+        RETURN;
+    END;
+
+    SELECT @MaxBoundary = MAX(CONVERT(date, prv.value))
+    FROM sys.partition_functions pf
+    JOIN sys.partition_range_values prv ON prv.function_id = pf.function_id
+    WHERE pf.name = N'pf_CheckIn_TheoThang';
+    IF @MaxBoundary IS NOT NULL AND @NgayDauThang <= @MaxBoundary
+        THROW 51081, N'Chi bo sung boundary moi sau boundary cuoi cung.', 1;
+
+    SET @Sql = N'ALTER PARTITION SCHEME ps_CheckIn_TheoThang NEXT USED [PRIMARY];'
+             + N' ALTER PARTITION FUNCTION pf_CheckIn_TheoThang() SPLIT RANGE (''' + CONVERT(char(10), @NgayDauThang, 23) + N''');';
+    EXEC sys.sp_executesql @Sql;
+    SELECT N'Da mo partition thang moi.' AS KetQua;
+END;
+GO
 
 /* 2. CAC BANG DANH MUC VA NGHIEP VU CO KICH THUOC VUA */
 CREATE TABLE dbo.CHI_NHANH
@@ -104,11 +140,11 @@ CREATE TABLE dbo.HOI_VIEN
     GioiTinh NVARCHAR(10) NULL,
     NgaySinh DATE NULL,
     NgayDangKy DATE NOT NULL CONSTRAINT DF_HV_NgayDK DEFAULT (CONVERT(date, GETDATE())),
-    TongChiTieuNam DECIMAL(18,2) NOT NULL CONSTRAINT DF_HV_ChiTieu DEFAULT (0),
-    MaHang INT NULL,
+    TongChiTieu12Thang DECIMAL(18,2) NOT NULL CONSTRAINT DF_HV_ChiTieu12Thang DEFAULT (0),
+    MaHang INT NOT NULL CONSTRAINT DF_HV_MaHang DEFAULT (1),
     DiemLoyalty INT NOT NULL CONSTRAINT DF_HV_Diem DEFAULT (0),
     CONSTRAINT FK_HV_HANG FOREIGN KEY (MaHang) REFERENCES dbo.HANG_HOI_VIEN(MaHang),
-    CONSTRAINT CK_HV_ChiTieu CHECK (TongChiTieuNam >= 0),
+    CONSTRAINT CK_HV_ChiTieu CHECK (TongChiTieu12Thang >= 0),
     CONSTRAINT CK_HV_Diem CHECK (DiemLoyalty >= 0)
 );
 GO
@@ -167,11 +203,14 @@ CREATE TABLE dbo.LICH_HEN_PT
     NgayGio DATE NOT NULL,
     GioBatDau TIME(0) NOT NULL,
     GioKetThuc TIME(0) NOT NULL,
+    MaHVGoi INT NOT NULL,
     TrangThai NVARCHAR(30) NOT NULL,
     CONSTRAINT FK_LHPT_PT FOREIGN KEY (MaPT) REFERENCES dbo.NHAN_VIEN(MaNV),
     CONSTRAINT FK_LHPT_HV FOREIGN KEY (MaHV) REFERENCES dbo.HOI_VIEN(MaHV),
     CONSTRAINT FK_LHPT_CN FOREIGN KEY (MaCN) REFERENCES dbo.CHI_NHANH(MaCN),
-    CONSTRAINT CK_LHPT_Gio CHECK (GioKetThuc > GioBatDau)
+    CONSTRAINT FK_LHPT_HVGOI FOREIGN KEY (MaHVGoi) REFERENCES dbo.HOC_VIEN_GOI_TAP(MaHVGoi),
+    CONSTRAINT CK_LHPT_Gio CHECK (GioKetThuc > GioBatDau),
+    CONSTRAINT CK_LHPT_TrangThai CHECK (TrangThai IN (N'DaDat',N'DaHoanThanh',N'DaHuy'))
 );
 GO
 CREATE TABLE dbo.HOA_DON
@@ -182,28 +221,36 @@ CREATE TABLE dbo.HOA_DON
     MaHV INT NOT NULL,
     MaNV INT NOT NULL,
     MaCN INT NOT NULL,
-    HinhThucThanhToan NVARCHAR(40) NULL,
+    HinhThucThanhToan NVARCHAR(40) NOT NULL,
     CONSTRAINT FK_HD_HV FOREIGN KEY (MaHV) REFERENCES dbo.HOI_VIEN(MaHV),
     CONSTRAINT FK_HD_NV FOREIGN KEY (MaNV) REFERENCES dbo.NHAN_VIEN(MaNV),
     CONSTRAINT FK_HD_CN FOREIGN KEY (MaCN) REFERENCES dbo.CHI_NHANH(MaCN),
-    CONSTRAINT CK_HD_TongTien CHECK (TongTien >= 0)
+    CONSTRAINT CK_HD_TongTien CHECK (TongTien >= 0),
+    CONSTRAINT CK_HD_HinhThuc CHECK (HinhThucThanhToan IN (N'Tien mat',N'VNPay',N'The'))
 );
 GO
 CREATE TABLE dbo.CHI_TIET_HOA_DON
 (
+    MaCTHD BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_CHI_TIET_HOA_DON PRIMARY KEY,
     MaHD INT NOT NULL,
-    MaGoi INT NOT NULL,
+    MaGoi INT NULL,
+    MaSP INT NULL,
     MaHVGoi INT NULL,
     SoLuong INT NOT NULL CONSTRAINT DF_CTHD_SoLuong DEFAULT (1),
     DonGia DECIMAL(18,2) NOT NULL,
     GiamGia DECIMAL(18,2) NOT NULL CONSTRAINT DF_CTHD_GiamGia DEFAULT (0),
     TongTien DECIMAL(18,2) NOT NULL,
-    CONSTRAINT PK_CHI_TIET_HOA_DON PRIMARY KEY (MaHD, MaGoi),
     CONSTRAINT FK_CTHD_HD FOREIGN KEY (MaHD) REFERENCES dbo.HOA_DON(MaHD),
     CONSTRAINT FK_CTHD_GOI FOREIGN KEY (MaGoi) REFERENCES dbo.GOI_DICH_VU(MaGoi),
+    CONSTRAINT FK_CTHD_SP FOREIGN KEY (MaSP) REFERENCES dbo.SAN_PHAM(MaSP),
     CONSTRAINT FK_CTHD_HVGOI FOREIGN KEY (MaHVGoi) REFERENCES dbo.HOC_VIEN_GOI_TAP(MaHVGoi),
     CONSTRAINT CK_CTHD_SoLuong CHECK (SoLuong > 0),
-    CONSTRAINT CK_CTHD_Tien CHECK (DonGia >= 0 AND GiamGia >= 0 AND TongTien >= 0)
+    CONSTRAINT CK_CTHD_LoaiDong CHECK
+        ((MaGoi IS NOT NULL AND MaSP IS NULL) OR (MaGoi IS NULL AND MaSP IS NOT NULL)),
+    CONSTRAINT CK_CTHD_HVGOI CHECK (MaHVGoi IS NULL OR MaGoi IS NOT NULL),
+    CONSTRAINT CK_CTHD_Tien CHECK
+        (DonGia >= 0 AND GiamGia >= 0 AND GiamGia <= SoLuong * DonGia
+         AND TongTien >= 0 AND TongTien = SoLuong * DonGia - GiamGia)
 );
 GO
 CREATE TABLE dbo.LICH_SU_DIEM
@@ -216,6 +263,22 @@ CREATE TABLE dbo.LICH_SU_DIEM
     CONSTRAINT FK_LSDiem_HD FOREIGN KEY (MaHD) REFERENCES dbo.HOA_DON(MaHD),
     CONSTRAINT FK_LSDiem_HV FOREIGN KEY (MaHV) REFERENCES dbo.HOI_VIEN(MaHV),
     CONSTRAINT CK_LSDiem_Diem CHECK (DiemCong >= 0)
+);
+GO
+CREATE TABLE dbo.NHAT_KY_DOI_SOAT
+(
+    MaLog BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_NHAT_KY_DOI_SOAT PRIMARY KEY,
+    MaHV INT NOT NULL,
+    ThoiDiem DATETIME2(0) NOT NULL CONSTRAINT DF_NKDS_ThoiDiem DEFAULT (SYSDATETIME()),
+    ChiTieuCu DECIMAL(18,2) NOT NULL,
+    ChiTieuMoi DECIMAL(18,2) NOT NULL,
+    DiemCu INT NOT NULL,
+    DiemMoi INT NOT NULL,
+    MaHangCu INT NOT NULL,
+    MaHangMoi INT NOT NULL,
+    CONSTRAINT FK_NKDS_HV FOREIGN KEY (MaHV) REFERENCES dbo.HOI_VIEN(MaHV),
+    CONSTRAINT FK_NKDS_HangCu FOREIGN KEY (MaHangCu) REFERENCES dbo.HANG_HOI_VIEN(MaHang),
+    CONSTRAINT FK_NKDS_HangMoi FOREIGN KEY (MaHangMoi) REFERENCES dbo.HANG_HOI_VIEN(MaHang)
 );
 GO
 
@@ -239,6 +302,38 @@ GO
 CREATE UNIQUE CLUSTERED INDEX CX_CHECK_IN_ThoiGianVao
 ON dbo.CHECK_IN(ThoiGianVao, MaCheckIn)
 ON ps_CheckIn_TheoThang(ThoiGianVao);
+GO
+CREATE UNIQUE INDEX UX_CHECKIN_HV_MO ON dbo.CHECK_IN(MaHV)
+WHERE ThoiGianRa IS NULL ON [PRIMARY];
+GO
+
+/* Phong tap va thoi gian su dung phong de tinh ty le lap day thuc. */
+CREATE TABLE dbo.PHONG_TAP
+(
+    MaPhong INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_PHONG_TAP PRIMARY KEY,
+    MaCN INT NOT NULL,
+    SoPhong TINYINT NOT NULL,
+    TenPhong NVARCHAR(100) NOT NULL,
+    SucChua INT NOT NULL,
+    CONSTRAINT FK_PHONG_CN FOREIGN KEY (MaCN) REFERENCES dbo.CHI_NHANH(MaCN),
+    CONSTRAINT UQ_PHONG_CN_SoPhong UNIQUE (MaCN, SoPhong),
+    CONSTRAINT CK_PHONG_SucChua CHECK (SucChua > 0)
+);
+GO
+CREATE TABLE dbo.LUOT_SU_DUNG_PHONG
+(
+    MaLuot BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_LUOT_SU_DUNG_PHONG PRIMARY KEY,
+    MaCheckIn INT NOT NULL,
+    MaPhong INT NOT NULL,
+    MaHV INT NOT NULL,
+    ThoiGianVao DATETIME2(0) NOT NULL,
+    ThoiGianRa DATETIME2(0) NULL,
+    CONSTRAINT UQ_LSDP_MaCheckIn UNIQUE (MaCheckIn),
+    CONSTRAINT FK_LSDP_CheckIn FOREIGN KEY (MaCheckIn) REFERENCES dbo.CHECK_IN(MaCheckIn),
+    CONSTRAINT FK_LSDP_Phong FOREIGN KEY (MaPhong) REFERENCES dbo.PHONG_TAP(MaPhong),
+    CONSTRAINT FK_LSDP_HV FOREIGN KEY (MaHV) REFERENCES dbo.HOI_VIEN(MaHV),
+    CONSTRAINT CK_LSDP_ThoiGian CHECK (ThoiGianRa IS NULL OR ThoiGianRa >= ThoiGianVao)
+);
 GO
 
 /* Lich su luong, cong tac va hoa hong */
@@ -286,7 +381,9 @@ CREATE TABLE dbo.HOA_HONG_PT
     MaChinhSach INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_HOA_HONG_PT PRIMARY KEY,
     MucHoaHongBuoi DECIMAL(18,2) NOT NULL,
     NgayHieuLuc DATE NOT NULL,
-    CONSTRAINT CK_HHPT_Muc CHECK (MucHoaHongBuoi >= 0)
+    NgayHetHieuLuc DATE NULL,
+    CONSTRAINT CK_HHPT_Muc CHECK (MucHoaHongBuoi >= 0),
+    CONSTRAINT CK_HHPT_Ngay CHECK (NgayHetHieuLuc IS NULL OR NgayHetHieuLuc >= NgayHieuLuc)
 );
 GO
 CREATE TABLE dbo.CHI_TIET_HOA_HONG
@@ -325,6 +422,11 @@ GO
 /* 3. INDEX THEO CAC VAN DE CUA BAO CAO */
 CREATE UNIQUE INDEX UX_HOI_VIEN_Email_NotNull ON dbo.HOI_VIEN(Email) WHERE Email IS NOT NULL;
 CREATE UNIQUE INDEX UX_HOI_VIEN_CCCD_NotNull ON dbo.HOI_VIEN(CCCD) WHERE CCCD IS NOT NULL;
+CREATE INDEX IX_HOI_VIEN_MaHang ON dbo.HOI_VIEN(MaHang);
+CREATE INDEX IX_LSDiem_MaHV_ThoiDiem ON dbo.LICH_SU_DIEM(MaHV, ThoiDiem DESC) INCLUDE (DiemCong, MaHD);
+CREATE UNIQUE INDEX UX_LSDiem_MaHD ON dbo.LICH_SU_DIEM(MaHD) WHERE MaHD IS NOT NULL;
+CREATE INDEX IX_CTHD_MaHD ON dbo.CHI_TIET_HOA_DON(MaHD) INCLUDE (MaGoi, MaSP, MaHVGoi, SoLuong, DonGia, GiamGia, TongTien);
+CREATE UNIQUE INDEX UX_CTHD_MaHVGoi ON dbo.CHI_TIET_HOA_DON(MaHVGoi) WHERE MaHVGoi IS NOT NULL;
 GO
 -- P1: filtered covering index phuc vu xac thuc goi con hieu luc khi check-in.
 CREATE INDEX IX_HVGoi_CheckIn ON dbo.HOC_VIEN_GOI_TAP(MaHV, NgayHetHan)
@@ -340,7 +442,9 @@ GO
 CREATE INDEX IX_LICH_HEN_PT_MaPT_ThoiGian ON dbo.LICH_HEN_PT(MaPT, NgayGio, GioBatDau)
 INCLUDE (MaHV, MaCN, GioKetThuc, TrangThai);
 CREATE INDEX IX_LICH_HEN_PT_MaHV_ThoiGian ON dbo.LICH_HEN_PT(MaHV, NgayGio DESC, GioBatDau DESC)
-INCLUDE (MaPT, MaCN, GioKetThuc, TrangThai);
+INCLUDE (MaPT, MaCN, MaHVGoi, GioKetThuc, TrangThai);
+CREATE INDEX IX_LHPT_TrangThai_NgayGio ON dbo.LICH_HEN_PT(TrangThai, NgayGio)
+INCLUDE (MaPT, MaCN, MaHVGoi, GioBatDau, GioKetThuc);
 CREATE UNIQUE INDEX UX_LICH_HEN_PT_NoDoubleBooking ON dbo.LICH_HEN_PT(MaPT, NgayGio, GioBatDau)
 WHERE TrangThai IN (N'DaDat', N'DaHoanThanh');
 GO
@@ -352,6 +456,10 @@ CREATE INDEX IX_CHECKIN_HV_MO ON dbo.CHECK_IN(MaHV, ThoiGianVao DESC)
 INCLUDE (MaTB, MaCN, ThoiGianRa)
 WHERE ThoiGianRa IS NULL
 ON ps_CheckIn_TheoThang(ThoiGianVao);
+CREATE INDEX IX_LUOT_PHONG_MaPhong_ThoiGian ON dbo.LUOT_SU_DUNG_PHONG(MaPhong, ThoiGianVao)
+INCLUDE (MaHV, ThoiGianRa);
+CREATE INDEX IX_LUOT_PHONG_DangSuDung ON dbo.LUOT_SU_DUNG_PHONG(MaPhong)
+INCLUDE (MaHV, ThoiGianVao) WHERE ThoiGianRa IS NULL;
 GO
 CREATE INDEX IX_LSCT_MACN_THOIGIAN ON dbo.LICH_SU_CONG_TAC(MaCN, NgayBatDau)
 INCLUDE (MaNV, NgayKetThuc, ChucVu);
@@ -366,6 +474,9 @@ INCLUDE (HoTen, SDT, TrangThai);
 CREATE INDEX IX_CTHH_KY_CN ON dbo.CHI_TIET_HOA_HONG(Nam, Thang, MaCN)
 INCLUDE (MaNV, SoBuoi, ThanhTien);
 CREATE INDEX IX_HD_Ngay_CN ON dbo.HOA_DON(NgayLap, MaCN) INCLUDE (MaHV, TongTien);
+CREATE INDEX IX_HD_MaHV_NgayLap ON dbo.HOA_DON(MaHV, NgayLap) INCLUDE (TongTien);
+CREATE UNIQUE INDEX UQ_HHPT_MOT_CHINH_SACH_MO ON dbo.HOA_HONG_PT(NgayHetHieuLuc)
+WHERE NgayHetHieuLuc IS NULL;
 GO
 
 /* 4. FUNCTIONS: tra cuu lich su tai mot thoi diem */
@@ -414,6 +525,7 @@ RETURN
     SELECT TOP (1) MaChinhSach, MucHoaHongBuoi
     FROM dbo.HOA_HONG_PT
     WHERE NgayHieuLuc <= @Ngay
+      AND (NgayHetHieuLuc IS NULL OR NgayHetHieuLuc >= @Ngay)
     ORDER BY NgayHieuLuc DESC, MaChinhSach DESC
 );
 GO
@@ -446,16 +558,59 @@ AFTER INSERT, UPDATE
 AS
 BEGIN
     SET NOCOUNT ON;
+    -- Khoa theo PT/ngay ngay ca khi co lenh INSERT truc tiep khong qua stored procedure.
+    DECLARE @LockPT INT, @LockNgay DATE, @LockResult INT, @LockResource NVARCHAR(255);
+    DECLARE cur_LICH_HEN_LOCK CURSOR LOCAL FAST_FORWARD FOR
+        SELECT DISTINCT MaPT,NgayGio FROM inserted ORDER BY MaPT,NgayGio;
+    OPEN cur_LICH_HEN_LOCK;
+    FETCH NEXT FROM cur_LICH_HEN_LOCK INTO @LockPT,@LockNgay;
+    WHILE @@FETCH_STATUS=0
+    BEGIN
+        SET @LockResource=CONCAT(N'FITLIFE_PT_',@LockPT,N'_',CONVERT(char(8),@LockNgay,112));
+        EXEC @LockResult=sys.sp_getapplock
+            @Resource=@LockResource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+        IF @LockResult<0
+        BEGIN
+            CLOSE cur_LICH_HEN_LOCK;
+            DEALLOCATE cur_LICH_HEN_LOCK;
+            RAISERROR(N'Khong lay duoc khoa tranh trung lich PT.',16,1);
+            ROLLBACK TRANSACTION;
+            RETURN;
+        END;
+        FETCH NEXT FROM cur_LICH_HEN_LOCK INTO @LockPT,@LockNgay;
+    END;
+    CLOSE cur_LICH_HEN_LOCK;
+    DEALLOCATE cur_LICH_HEN_LOCK;
+
     -- Chi nhanh tren lich phai la chi nhanh PT cong tac tai ngay day.
     IF EXISTS
     (
         SELECT 1
         FROM inserted i
         OUTER APPLY dbo.fn_ChiNhanhTaiThoiDiem(i.MaPT, i.NgayGio) cn
-        WHERE cn.MaCN IS NULL OR cn.MaCN <> i.MaCN OR cn.ChucVu NOT LIKE N'PT%'
+        WHERE cn.MaCN IS NULL OR cn.MaCN <> i.MaCN OR ISNULL(cn.ChucVu,N'') NOT LIKE N'PT%'
     )
     BEGIN
         RAISERROR(N'Lich hen phai dung chi nhanh ma PT cong tac tai ngay hen.', 16, 1);
+        ROLLBACK TRANSACTION;
+        RETURN;
+    END;
+
+    -- Lich hen phai dung goi PT cua chinh hoi vien va nam trong thoi han goi.
+    IF EXISTS
+    (
+        SELECT 1
+        FROM inserted i
+        LEFT JOIN dbo.HOC_VIEN_GOI_TAP hvgt ON hvgt.MaHVGoi = i.MaHVGoi
+        LEFT JOIN dbo.GOI_DICH_VU g ON g.MaGoi = hvgt.MaGoi
+        WHERE hvgt.MaHVGoi IS NULL
+           OR hvgt.MaHV <> i.MaHV
+           OR g.SoBuoiPT <= 0
+           OR i.NgayGio < hvgt.NgayBatDau
+           OR i.NgayGio > hvgt.NgayHetHan
+    )
+    BEGIN
+        RAISERROR(N'Lich hen phai gan voi goi PT hop le cua dung hoi vien va nam trong han goi.', 16, 1);
         ROLLBACK TRANSACTION;
         RETURN;
     END;
@@ -488,6 +643,25 @@ AFTER INSERT, UPDATE
 AS
 BEGIN
     SET NOCOUNT ON;
+    DECLARE @MaNVLock INT,@LockResult INT,@LockResource NVARCHAR(255);
+    DECLARE cur_LSCT_LOCK CURSOR LOCAL FAST_FORWARD FOR
+        SELECT DISTINCT MaNV FROM inserted ORDER BY MaNV;
+    OPEN cur_LSCT_LOCK;
+    FETCH NEXT FROM cur_LSCT_LOCK INTO @MaNVLock;
+    WHILE @@FETCH_STATUS=0
+    BEGIN
+        SET @LockResource=CONCAT(N'FITLIFE_LSCT_',@MaNVLock);
+        EXEC @LockResult=sys.sp_getapplock
+            @Resource=@LockResource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+        IF @LockResult<0
+        BEGIN
+            CLOSE cur_LSCT_LOCK; DEALLOCATE cur_LSCT_LOCK;
+            RAISERROR(N'Khong lay duoc khoa lich su cong tac.',16,1);
+            ROLLBACK TRANSACTION; RETURN;
+        END;
+        FETCH NEXT FROM cur_LSCT_LOCK INTO @MaNVLock;
+    END;
+    CLOSE cur_LSCT_LOCK; DEALLOCATE cur_LSCT_LOCK;
     IF EXISTS
     (
         SELECT 1
@@ -511,6 +685,25 @@ AFTER INSERT, UPDATE
 AS
 BEGIN
     SET NOCOUNT ON;
+    DECLARE @MaNVLock INT,@LockResult INT,@LockResource NVARCHAR(255);
+    DECLARE cur_LSL_LOCK CURSOR LOCAL FAST_FORWARD FOR
+        SELECT DISTINCT MaNV FROM inserted ORDER BY MaNV;
+    OPEN cur_LSL_LOCK;
+    FETCH NEXT FROM cur_LSL_LOCK INTO @MaNVLock;
+    WHILE @@FETCH_STATUS=0
+    BEGIN
+        SET @LockResource=CONCAT(N'FITLIFE_LSL_',@MaNVLock);
+        EXEC @LockResult=sys.sp_getapplock
+            @Resource=@LockResource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+        IF @LockResult<0
+        BEGIN
+            CLOSE cur_LSL_LOCK; DEALLOCATE cur_LSL_LOCK;
+            RAISERROR(N'Khong lay duoc khoa lich su luong.',16,1);
+            ROLLBACK TRANSACTION; RETURN;
+        END;
+        FETCH NEXT FROM cur_LSL_LOCK INTO @MaNVLock;
+    END;
+    CLOSE cur_LSL_LOCK; DEALLOCATE cur_LSL_LOCK;
     IF EXISTS
     (
         SELECT 1
@@ -523,6 +716,60 @@ BEGIN
     )
     BEGIN
         RAISERROR(N'Lich su luong bi chong lan khoang hieu luc.', 16, 1);
+        ROLLBACK TRANSACTION;
+        RETURN;
+    END;
+END;
+GO
+CREATE TRIGGER dbo.trg_HHPT_ChongLan
+ON dbo.HOA_HONG_PT
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @LockResult INT;
+    EXEC @LockResult=sys.sp_getapplock
+        @Resource=N'FITLIFE_HHPT_POLICY',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+    IF @LockResult<0
+    BEGIN
+        RAISERROR(N'Khong lay duoc khoa chinh sach hoa hong.',16,1);
+        ROLLBACK TRANSACTION; RETURN;
+    END;
+    IF EXISTS
+    (
+        SELECT 1
+        FROM inserted i
+        JOIN dbo.HOA_HONG_PT x
+          ON x.MaChinhSach <> i.MaChinhSach
+         AND i.NgayHieuLuc <= ISNULL(x.NgayHetHieuLuc, CONVERT(date,'99991231'))
+         AND x.NgayHieuLuc <= ISNULL(i.NgayHetHieuLuc, CONVERT(date,'99991231'))
+    )
+    BEGIN
+        RAISERROR(N'Khoang hieu luc chinh sach hoa hong bi chong lan.',16,1);
+        ROLLBACK TRANSACTION;
+        RETURN;
+    END;
+END;
+GO
+CREATE TRIGGER dbo.trg_LUOT_SU_DUNG_PHONG_Validate
+ON dbo.LUOT_SU_DUNG_PHONG
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS
+    (
+        SELECT 1
+        FROM inserted i
+        JOIN dbo.CHECK_IN ci ON ci.MaCheckIn = i.MaCheckIn
+        JOIN dbo.PHONG_TAP p ON p.MaPhong = i.MaPhong
+        WHERE i.MaHV <> ci.MaHV
+           OR p.MaCN <> ci.MaCN
+           OR i.ThoiGianVao < ci.ThoiGianVao
+           OR (ci.ThoiGianRa IS NOT NULL AND i.ThoiGianRa IS NOT NULL AND i.ThoiGianRa > ci.ThoiGianRa)
+    )
+    BEGIN
+        RAISERROR(N'Lich su su dung phong phai khop hoi vien, chi nhanh va khoang thoi gian CHECK_IN.',16,1);
         ROLLBACK TRANSACTION;
         RETURN;
     END;
@@ -564,12 +811,14 @@ BEGIN
         SELECT 1
         FROM inserted i
         JOIN dbo.HOA_DON hd ON hd.MaHD=i.MaHD
-        JOIN dbo.HOC_VIEN_GOI_TAP hvgt ON hvgt.MaHVGoi=i.MaHVGoi
-        WHERE i.MaHVGoi IS NOT NULL
-          AND (hvgt.MaGoi<>i.MaGoi OR hvgt.MaHV<>hd.MaHV)
+        LEFT JOIN dbo.HOC_VIEN_GOI_TAP hvgt ON hvgt.MaHVGoi=i.MaHVGoi
+        WHERE (i.MaGoi IS NOT NULL AND i.MaHVGoi IS NOT NULL
+               AND (hvgt.MaHVGoi IS NULL OR hvgt.MaGoi<>i.MaGoi OR hvgt.MaHV<>hd.MaHV))
+           OR (i.MaGoi IS NOT NULL AND i.MaHVGoi IS NULL)
+           OR (i.MaSP IS NOT NULL AND i.MaHVGoi IS NOT NULL)
     )
     BEGIN
-        RAISERROR(N'Goi trong chi tiet hoa don phai khop voi goi va hoi vien tren hoa don.',16,1);
+        RAISERROR(N'Dong goi phai co MaHVGoi dung hoi vien; dong san pham khong duoc gan MaHVGoi.',16,1);
         ROLLBACK TRANSACTION;
         RETURN;
     END;
@@ -610,7 +859,7 @@ BEGIN
 
     BEGIN TRY
         BEGIN TRANSACTION;
-        -- Tuan tu hoa thao tac check-in cua cung mot hoi vien.
+        -- Tuan tu hoa thao tac check-in cua cung mot hoi vien; giu transaction ngan.
         EXEC @LockResult = sys.sp_getapplock
             @Resource = @LockResource,
             @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
@@ -635,7 +884,8 @@ BEGIN
         VALUES (@MaHV, @MaTB, @MaCN, @Now);
         SET @MaCheckIn = CONVERT(INT, SCOPE_IDENTITY());
         COMMIT TRANSACTION;
-        SELECT @MaCheckIn AS MaCheckIn, @MaCN AS MaCN, @Now AS ThoiGianVao, N'Check-in thanh cong' AS KetQua;
+        SELECT @MaCheckIn AS MaCheckIn, @MaCN AS MaCN, @Now AS ThoiGianVao,
+               N'Check-in thanh cong' AS KetQua;
     END TRY
     BEGIN CATCH
         IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
@@ -643,6 +893,55 @@ BEGIN
     END CATCH;
 END;
 GO
+
+-- Ghi nhan hoi vien bat dau tap trong phong; tach khoi check-in tai cong de khong tang do tre P1.
+CREATE PROCEDURE dbo.sp_BatDauSuDungPhong
+    @MaCheckIn INT,
+    @MaPhong INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @MaHV INT, @MaCN INT, @ThoiGianCheckIn DATETIME2(0), @ThoiGianRa DATETIME2(0),
+            @SucChua INT, @SoNguoi BIGINT, @Now DATETIME2(0) = SYSDATETIME(),
+            @LockResult INT, @LockResource NVARCHAR(255);
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        SELECT @MaHV=MaHV, @MaCN=MaCN, @ThoiGianCheckIn=ThoiGianVao, @ThoiGianRa=ThoiGianRa
+        FROM dbo.CHECK_IN WITH (UPDLOCK,HOLDLOCK)
+        WHERE MaCheckIn=@MaCheckIn;
+        IF @ThoiGianCheckIn IS NULL THROW 51090,N'Khong tim thay luot check-in.',1;
+        IF @ThoiGianRa IS NOT NULL THROW 51091,N'Luot check-in da ket thuc.',1;
+        IF EXISTS (SELECT 1 FROM dbo.LUOT_SU_DUNG_PHONG WHERE MaCheckIn=@MaCheckIn)
+            THROW 51092,N'Luot check-in nay da duoc gan phong.',1;
+
+        SELECT @SucChua= p.SucChua
+        FROM dbo.PHONG_TAP p
+        WHERE p.MaPhong=@MaPhong AND p.MaCN=@MaCN;
+        IF @SucChua IS NULL THROW 51093,N'Phong khong thuoc chi nhanh cua luot check-in.',1;
+
+        SET @LockResource=CONCAT(N'FITLIFE_ROOM_',@MaPhong);
+        EXEC @LockResult=sys.sp_getapplock
+            @Resource=@LockResource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+        IF @LockResult<0 THROW 51094,N'Khong lay duoc khoa suc chua phong.',1;
+        SELECT @SoNguoi=COUNT_BIG(*)
+        FROM dbo.LUOT_SU_DUNG_PHONG
+        WHERE MaPhong=@MaPhong AND ThoiGianRa IS NULL;
+        IF @SoNguoi>=@SucChua THROW 51095,N'Phong da dat suc chua.',1;
+
+        INSERT dbo.LUOT_SU_DUNG_PHONG(MaCheckIn,MaPhong,MaHV,ThoiGianVao)
+        VALUES(@MaCheckIn,@MaPhong,@MaHV,@Now);
+        COMMIT TRANSACTION;
+        SELECT @MaCheckIn AS MaCheckIn,@MaPhong AS MaPhong,@Now AS ThoiGianVao,
+               N'Da ghi nhan vao phong' AS KetQua;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
 CREATE PROCEDURE dbo.sp_CheckOut_HoiVien
     @MaHV INT
 AS
@@ -657,6 +956,8 @@ BEGIN
         ORDER BY ThoiGianVao DESC;
         IF @MaCheckIn IS NULL THROW 51005, N'Khong tim thay luot check-in dang mo.', 1;
         UPDATE dbo.CHECK_IN SET ThoiGianRa = @Now WHERE MaCheckIn = @MaCheckIn;
+        UPDATE dbo.LUOT_SU_DUNG_PHONG SET ThoiGianRa = @Now
+        WHERE MaCheckIn = @MaCheckIn AND ThoiGianRa IS NULL;
         COMMIT TRANSACTION;
         SELECT @MaCheckIn AS MaCheckIn, @Now AS ThoiGianRa;
     END TRY
@@ -673,7 +974,8 @@ CREATE PROCEDURE dbo.sp_DatLichHenPT
     @MaCN INT,
     @NgayGio DATE,
     @GioBatDau TIME(0),
-    @GioKetThuc TIME(0)
+    @GioKetThuc TIME(0),
+    @MaHVGoi INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -684,7 +986,6 @@ BEGIN
 
     BEGIN TRY
         BEGIN TRANSACTION;
-        -- Khoa doc quyen dat lich theo tung PT va ngay: tranh 2 session cung dat.
         EXEC @LockResult = sys.sp_getapplock
             @Resource = @Resource,
             @LockMode = 'Exclusive',
@@ -697,20 +998,27 @@ BEGIN
         IF NOT EXISTS
         (
             SELECT 1 FROM dbo.NHAN_VIEN
-            WHERE MaNV = @MaPT AND ChucVu LIKE N'PT%' AND TrangThai = N'Dang lam'
+            WHERE MaNV = @MaPT AND ISNULL(ChucVu,N'') LIKE N'PT%' AND TrangThai = N'Dang lam'
         ) THROW 51013, N'Nhan vien khong phai PT dang lam.', 1;
         IF NOT EXISTS
         (
             SELECT 1 FROM dbo.fn_ChiNhanhTaiThoiDiem(@MaPT, @NgayGio)
-            WHERE MaCN = @MaCN AND ChucVu LIKE N'PT%'
+            WHERE MaCN = @MaCN AND ISNULL(ChucVu,N'') LIKE N'PT%'
         ) THROW 51014, N'PT khong cong tac tai chi nhanh vao ngay da chon.', 1;
-        IF NOT EXISTS
-        (
-            SELECT 1 FROM dbo.HOC_VIEN_GOI_TAP WITH (UPDLOCK, HOLDLOCK)
-            WHERE MaHV = @MaHV AND TrangThai = N'ConHieuLuc'
-              AND NgayBatDau <= @NgayGio AND NgayHetHan >= @NgayGio
-              AND SoBuoiPTConLai > 0
-        ) THROW 51015, N'Hoi vien khong co goi PT con hieu luc/het buoi.', 1;
+
+        -- Khoa goi PT; neu khong truyen MaHVGoi thi tu chon goi sap het han nhat.
+        SELECT TOP (1) @MaHVGoi = hvgt.MaHVGoi
+        FROM dbo.HOC_VIEN_GOI_TAP hvgt WITH (UPDLOCK, HOLDLOCK)
+        JOIN dbo.GOI_DICH_VU g ON g.MaGoi = hvgt.MaGoi
+        WHERE hvgt.MaHV = @MaHV
+          AND (@MaHVGoi IS NULL OR hvgt.MaHVGoi = @MaHVGoi)
+          AND hvgt.TrangThai = N'ConHieuLuc'
+          AND hvgt.NgayBatDau <= @NgayGio AND hvgt.NgayHetHan >= @NgayGio
+          AND hvgt.SoBuoiPTConLai > 0
+          AND g.SoBuoiPT > 0
+        ORDER BY hvgt.NgayHetHan, hvgt.MaHVGoi;
+        IF @MaHVGoi IS NULL THROW 51015, N'Hoi vien khong co goi PT con hieu luc/het buoi.', 1;
+
         IF EXISTS
         (
             SELECT 1 FROM dbo.LICH_HEN_PT WITH (UPDLOCK, HOLDLOCK)
@@ -719,11 +1027,45 @@ BEGIN
               AND @GioBatDau < GioKetThuc AND @GioKetThuc > GioBatDau
         ) THROW 51016, N'PT da co lich trung khung gio.', 1;
 
-        INSERT dbo.LICH_HEN_PT(MaPT, MaHV, MaCN, NgayGio, GioBatDau, GioKetThuc, TrangThai)
-        VALUES (@MaPT, @MaHV, @MaCN, @NgayGio, @GioBatDau, @GioKetThuc, N'DaDat');
+        UPDATE dbo.HOC_VIEN_GOI_TAP
+           SET SoBuoiPTConLai = SoBuoiPTConLai - 1
+         WHERE MaHVGoi = @MaHVGoi AND MaHV = @MaHV AND SoBuoiPTConLai > 0;
+        IF @@ROWCOUNT = 0 THROW 51017, N'Khong the giu buoi PT tu goi da chon.', 1;
+
+        INSERT dbo.LICH_HEN_PT(MaPT, MaHV, MaCN, NgayGio, GioBatDau, GioKetThuc, MaHVGoi, TrangThai)
+        VALUES (@MaPT, @MaHV, @MaCN, @NgayGio, @GioBatDau, @GioKetThuc, @MaHVGoi, N'DaDat');
         SET @NewId = CONVERT(INT, SCOPE_IDENTITY());
         COMMIT TRANSACTION;
-        SELECT @NewId AS MaLH, N'Dat lich thanh cong' AS KetQua;
+        SELECT @NewId AS MaLH, @MaHVGoi AS MaHVGoi, N'Dat lich thanh cong' AS KetQua;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE PROCEDURE dbo.sp_HuyLichHenPT
+    @MaLH INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @MaHVGoi INT, @TrangThai NVARCHAR(30);
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        SELECT @MaHVGoi = MaHVGoi, @TrangThai = TrangThai
+        FROM dbo.LICH_HEN_PT WITH (UPDLOCK, HOLDLOCK)
+        WHERE MaLH = @MaLH;
+        IF @TrangThai IS NULL THROW 51018, N'Lich hen khong ton tai.', 1;
+        IF @TrangThai <> N'DaDat' THROW 51019, N'Chi lich dang dat moi duoc huy va hoan buoi PT.', 1;
+
+        UPDATE dbo.LICH_HEN_PT SET TrangThai = N'DaHuy' WHERE MaLH = @MaLH;
+        UPDATE dbo.HOC_VIEN_GOI_TAP
+           SET SoBuoiPTConLai = SoBuoiPTConLai + 1
+         WHERE MaHVGoi = @MaHVGoi;
+        COMMIT TRANSACTION;
+        SELECT @MaLH AS MaLH, N'Huy lich thanh cong; da hoan buoi PT' AS KetQua;
     END TRY
     BEGIN CATCH
         IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
@@ -774,6 +1116,74 @@ BEGIN
     END TRY
     BEGIN CATCH
         IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE PROCEDURE dbo.sp_ThemNhanVien
+    @MaCN INT,
+    @HoTen NVARCHAR(100),
+    @SDT VARCHAR(15) = NULL,
+    @ChucVu NVARCHAR(50),
+    @NgayVaoLam DATE,
+    @LuongCoBan DECIMAL(18,2)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @MaNV INT;
+    IF @LuongCoBan < 0 THROW 51100, N'Luong co ban khong duoc am.', 1;
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        IF NOT EXISTS (SELECT 1 FROM dbo.CHI_NHANH WHERE MaCN=@MaCN)
+            THROW 51101, N'Chi nhanh khong ton tai.', 1;
+        INSERT dbo.NHAN_VIEN(MaCN,HoTen,SDT,ChucVu,NgayVaoLam,TrangThai,LuongCoBan)
+        VALUES(@MaCN,@HoTen,@SDT,@ChucVu,@NgayVaoLam,N'Dang lam',@LuongCoBan);
+        SET @MaNV=CONVERT(INT,SCOPE_IDENTITY());
+        INSERT dbo.LICH_SU_CONG_TAC(MaNV,NgayBatDau,MaCN,ChucVu,NgayKetThuc)
+        VALUES(@MaNV,@NgayVaoLam,@MaCN,@ChucVu,NULL);
+        INSERT dbo.LICH_SU_LUONG(MaNV,NgayHieuLuc,MucLuong,NgayHetHieuLuc)
+        VALUES(@MaNV,@NgayVaoLam,@LuongCoBan,NULL);
+        COMMIT TRANSACTION;
+        SELECT @MaNV AS MaNV,N'Tao nhan vien thanh cong' AS KetQua;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE PROCEDURE dbo.sp_NghiViec
+    @MaNV INT,
+    @NgayNghi DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @NgayCT DATE,@NgayLuong DATE;
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        IF NOT EXISTS (SELECT 1 FROM dbo.NHAN_VIEN WITH (UPDLOCK,HOLDLOCK) WHERE MaNV=@MaNV AND TrangThai=N'Dang lam')
+            THROW 51110, N'Nhan vien khong ton tai hoac da nghi viec.', 1;
+        SELECT TOP(1) @NgayCT=NgayBatDau FROM dbo.LICH_SU_CONG_TAC WITH (UPDLOCK,HOLDLOCK)
+        WHERE MaNV=@MaNV AND NgayKetThuc IS NULL ORDER BY NgayBatDau DESC;
+        SELECT TOP(1) @NgayLuong=NgayHieuLuc FROM dbo.LICH_SU_LUONG WITH (UPDLOCK,HOLDLOCK)
+        WHERE MaNV=@MaNV AND NgayHetHieuLuc IS NULL ORDER BY NgayHieuLuc DESC;
+        IF @NgayCT IS NULL OR @NgayLuong IS NULL THROW 51111, N'Thieu giai doan cong tac hoac luong dang mo.', 1;
+        IF @NgayNghi < @NgayCT OR @NgayNghi < @NgayLuong
+            THROW 51112, N'Ngay nghi viec khong hop le.', 1;
+        UPDATE dbo.LICH_SU_CONG_TAC SET NgayKetThuc=@NgayNghi
+        WHERE MaNV=@MaNV AND NgayBatDau=@NgayCT;
+        UPDATE dbo.LICH_SU_LUONG SET NgayHetHieuLuc=@NgayNghi
+        WHERE MaNV=@MaNV AND NgayHieuLuc=@NgayLuong;
+        UPDATE dbo.NHAN_VIEN SET TrangThai=N'Da nghi viec' WHERE MaNV=@MaNV;
+        COMMIT TRANSACTION;
+        SELECT @MaNV AS MaNV,N'Nghi viec thanh cong' AS KetQua;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
         THROW;
     END CATCH;
 END;
@@ -911,36 +1321,38 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
     DECLARE @Gia DECIMAL(18,2), @ThoiHan INT, @SoBuoi INT,
-            @Ngay DATE = CONVERT(date, SYSDATETIME()), @MaHVGoi INT,
+            @Now DATETIME2(0) = SYSDATETIME(), @Ngay DATE, @MaHVGoi INT,
             @MaHD INT, @Tong DECIMAL(18,2), @Diem INT;
+    SET @Ngay = CONVERT(date, @Now);
     BEGIN TRY
         BEGIN TRANSACTION;
+        -- Serializa thanh toan cua cung hoi vien, tranh mat cap nhat chi tieu.
+        IF NOT EXISTS (SELECT 1 FROM dbo.HOI_VIEN WITH (UPDLOCK, HOLDLOCK) WHERE MaHV=@MaHV)
+            THROW 51051, N'Hoi vien khong ton tai.', 1;
         SELECT @Gia = GiaTien, @ThoiHan = ThoiHanThang, @SoBuoi = SoBuoiPT
         FROM dbo.GOI_DICH_VU WITH (UPDLOCK, HOLDLOCK)
         WHERE MaGoi = @MaGoi AND TrangThai = N'Dang kinh doanh';
         IF @Gia IS NULL THROW 51050, N'Goi dich vu khong ton tai hoac ngung kinh doanh.', 1;
-        IF NOT EXISTS (SELECT 1 FROM dbo.HOI_VIEN WHERE MaHV=@MaHV)
-            THROW 51051, N'Hoi vien khong ton tai.', 1;
         IF NOT EXISTS (SELECT 1 FROM dbo.NHAN_VIEN WHERE MaNV=@MaNV)
             THROW 51052, N'Nhiem vu thanh toan khong co nhan vien hop le.', 1;
         IF NOT EXISTS (SELECT 1 FROM dbo.CHI_NHANH WHERE MaCN=@MaCN)
             THROW 51053, N'Chi nhanh khong ton tai.', 1;
+        IF @HinhThucThanhToan NOT IN (N'Tien mat',N'VNPay',N'The')
+            THROW 51054, N'Hinh thuc thanh toan khong hop le.', 1;
 
         SET @Tong = @Gia;
-        SET @Diem = CONVERT(INT, FLOOR(@Tong / 10000.0));
+        SET @Diem = CONVERT(INT, FLOOR(@Tong / 100000.0)); -- 1 diem / 100.000 VND
         INSERT dbo.HOC_VIEN_GOI_TAP(MaHV, MaGoi, NgayBatDau, NgayHetHan, SoBuoiPTConLai, TrangThai)
-        VALUES (@MaHV, @MaGoi, @Ngay, DATEADD(MONTH,@ThoiHan,@Ngay), @SoBuoi, N'ConHieuLuc');
+        VALUES (@MaHV, @MaGoi, @Ngay, DATEADD(DAY,-1,DATEADD(MONTH,@ThoiHan,@Ngay)), @SoBuoi, N'ConHieuLuc');
         SET @MaHVGoi = CONVERT(INT, SCOPE_IDENTITY());
 
         INSERT dbo.HOA_DON(NgayLap, TongTien, MaHV, MaNV, MaCN, HinhThucThanhToan)
-        VALUES (SYSDATETIME(), 0, @MaHV, @MaNV, @MaCN, @HinhThucThanhToan);
+        VALUES (@Now, 0, @MaHV, @MaNV, @MaCN, @HinhThucThanhToan);
         SET @MaHD = CONVERT(INT, SCOPE_IDENTITY());
 
-        INSERT dbo.CHI_TIET_HOA_DON(MaHD, MaGoi, MaHVGoi, SoLuong, DonGia, GiamGia, TongTien)
-        VALUES (@MaHD, @MaGoi, @MaHVGoi, 1, @Gia, 0, @Tong);
-        -- Trigger cap nhat HOA_DON.TongTien tu chi tiet.
+        INSERT dbo.CHI_TIET_HOA_DON(MaHD, MaGoi, MaSP, MaHVGoi, SoLuong, DonGia, GiamGia, TongTien)
+        VALUES (@MaHD, @MaGoi, NULL, @MaHVGoi, 1, @Gia, 0, @Tong);
 
-        -- Cap nhat bang tong hop theo Ngay + MaCN trong cung transaction.
         UPDATE dbo.TH_DOANH_THU_NGAY WITH (UPDLOCK, SERIALIZABLE)
            SET SoHoaDon = SoHoaDon + 1,
                DoanhThu = DoanhThu + @Tong
@@ -949,13 +1361,163 @@ BEGIN
             INSERT dbo.TH_DOANH_THU_NGAY(Ngay, MaCN, SoHoaDon, DoanhThu)
             VALUES (@Ngay, @MaCN, 1, @Tong);
 
+        -- Trigger tren LICH_SU_DIEM tu cong DiemLoyalty; UNIQUE(MaHD) chan cong lap.
         INSERT dbo.LICH_SU_DIEM(ThoiDiem, DiemCong, MaHD, MaHV)
-        VALUES (SYSDATETIME(), @Diem, @MaHD, @MaHV);
-        UPDATE dbo.HOI_VIEN
-           SET TongChiTieuNam = TongChiTieuNam + @Tong
-         WHERE MaHV = @MaHV;
+        VALUES (@Now, @Diem, @MaHD, @MaHV);
+
+        UPDATE hv
+           SET TongChiTieu12Thang = hv.TongChiTieu12Thang + @Tong,
+               MaHang = h.MaHang
+        FROM dbo.HOI_VIEN hv
+        CROSS APPLY
+        (
+            SELECT TOP (1) MaHang
+            FROM dbo.HANG_HOI_VIEN
+            WHERE NguongChiTieuToiThieu <= hv.TongChiTieu12Thang + @Tong
+            ORDER BY NguongChiTieuToiThieu DESC
+        ) h
+        WHERE hv.MaHV = @MaHV;
+
         COMMIT TRANSACTION;
         SELECT @MaHD AS MaHD, @MaHVGoi AS MaHVGoi, @Tong AS TongTien, @Diem AS DiemCong, N'Thanh toan thanh cong' AS KetQua;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE PROCEDURE dbo.sp_ThanhToanSanPham
+    @MaHV INT,
+    @MaNV INT,
+    @MaCN INT,
+    @MaSP INT,
+    @SoLuong INT,
+    @HinhThucThanhToan NVARCHAR(40) = N'Tien mat',
+    @GiamGia DECIMAL(18,2) = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @Gia DECIMAL(18,2), @Tong DECIMAL(18,2), @MaHD INT,
+            @Diem INT, @Now DATETIME2(0) = SYSDATETIME(), @Ngay DATE;
+    SET @Ngay = CONVERT(date,@Now);
+    IF @SoLuong <= 0 THROW 51070, N'So luong mua phai lon hon 0.', 1;
+    SET @GiamGia = ISNULL(@GiamGia,0);
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        IF NOT EXISTS (SELECT 1 FROM dbo.HOI_VIEN WITH (UPDLOCK,HOLDLOCK) WHERE MaHV=@MaHV)
+            THROW 51071, N'Hoi vien khong ton tai.', 1;
+        IF NOT EXISTS (SELECT 1 FROM dbo.NHAN_VIEN WHERE MaNV=@MaNV)
+            THROW 51072, N'Nhan vien khong ton tai.', 1;
+        SELECT @Gia = GiaBan FROM dbo.SAN_PHAM WHERE MaSP=@MaSP;
+        IF @Gia IS NULL THROW 51073, N'San pham khong ton tai.', 1;
+        IF @HinhThucThanhToan NOT IN (N'Tien mat',N'VNPay',N'The')
+            THROW 51074, N'Hinh thuc thanh toan khong hop le.', 1;
+        SET @Tong = @Gia * @SoLuong - ISNULL(@GiamGia,0);
+        IF @GiamGia < 0 OR @Tong < 0 THROW 51075, N'Giam gia khong hop le.', 1;
+
+        UPDATE dbo.TON_KHO WITH (UPDLOCK,HOLDLOCK)
+           SET SoLuongTon = SoLuongTon - @SoLuong
+         WHERE MaSP=@MaSP AND MaCN=@MaCN AND SoLuongTon >= @SoLuong;
+        IF @@ROWCOUNT = 0 THROW 51076, N'Khong du ton kho tai chi nhanh.', 1;
+
+        INSERT dbo.HOA_DON(NgayLap,TongTien,MaHV,MaNV,MaCN,HinhThucThanhToan)
+        VALUES (@Now,0,@MaHV,@MaNV,@MaCN,@HinhThucThanhToan);
+        SET @MaHD = CONVERT(INT,SCOPE_IDENTITY());
+        INSERT dbo.CHI_TIET_HOA_DON(MaHD,MaGoi,MaSP,MaHVGoi,SoLuong,DonGia,GiamGia,TongTien)
+        VALUES (@MaHD,NULL,@MaSP,NULL,@SoLuong,@Gia,@GiamGia,@Tong);
+
+        UPDATE dbo.TH_DOANH_THU_NGAY WITH (UPDLOCK,SERIALIZABLE)
+           SET SoHoaDon=SoHoaDon+1, DoanhThu=DoanhThu+@Tong
+         WHERE Ngay=@Ngay AND MaCN=@MaCN;
+        IF @@ROWCOUNT=0
+            INSERT dbo.TH_DOANH_THU_NGAY(Ngay,MaCN,SoHoaDon,DoanhThu) VALUES(@Ngay,@MaCN,1,@Tong);
+
+        SET @Diem = CONVERT(INT,FLOOR(@Tong/100000.0));
+        INSERT dbo.LICH_SU_DIEM(ThoiDiem,DiemCong,MaHD,MaHV)
+        VALUES(@Now,@Diem,@MaHD,@MaHV);
+        UPDATE hv
+           SET TongChiTieu12Thang=hv.TongChiTieu12Thang+@Tong,
+               MaHang=h.MaHang
+        FROM dbo.HOI_VIEN hv
+        CROSS APPLY
+        (
+            SELECT TOP(1) MaHang FROM dbo.HANG_HOI_VIEN
+            WHERE NguongChiTieuToiThieu <= hv.TongChiTieu12Thang+@Tong
+            ORDER BY NguongChiTieuToiThieu DESC
+        ) h
+        WHERE hv.MaHV=@MaHV;
+
+        COMMIT TRANSACTION;
+        SELECT @MaHD AS MaHD,@Tong AS TongTien,@Diem AS DiemCong,N'Thanh toan san pham thanh cong' AS KetQua;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
+CREATE PROCEDURE dbo.sp_DoiSoatDem
+    @NgayChot DATE = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    IF @NgayChot IS NULL SET @NgayChot = CONVERT(date,GETDATE());
+    DECLARE @TuNgay DATE = DATEADD(MONTH,-12,@NgayChot), @SoHoiVienDieuChinh INT;
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        -- Giu khoa cac dong hoi vien trong luc doi soat de khong chen voi giao dich thanh toan.
+        SELECT MaHV INTO #KhoaHoiVien FROM dbo.HOI_VIEN WITH (UPDLOCK,HOLDLOCK);
+        ;WITH CT AS
+        (
+            SELECT MaHV,SUM(TongTien) AS TongChiTieu
+            FROM dbo.HOA_DON
+            WHERE NgayLap >= @TuNgay AND NgayLap < DATEADD(DAY,1,@NgayChot)
+            GROUP BY MaHV
+        ), DT AS
+        (
+            SELECT MaHV,SUM(DiemCong) AS TongDiem
+            FROM dbo.LICH_SU_DIEM
+            GROUP BY MaHV
+        )
+        SELECT hv.MaHV,
+               CONVERT(DECIMAL(18,2),ISNULL(ct.TongChiTieu,0)) AS TongChiTieu12Thang,
+               CONVERT(INT,ISNULL(dt.TongDiem,0)) AS DiemLoyalty,
+               hang.MaHang
+        INTO #DoiSoat
+        FROM dbo.HOI_VIEN hv
+        LEFT JOIN CT ct ON ct.MaHV=hv.MaHV
+        LEFT JOIN DT dt ON dt.MaHV=hv.MaHV
+        CROSS APPLY
+        (
+            SELECT TOP(1) MaHang
+            FROM dbo.HANG_HOI_VIEN
+            WHERE NguongChiTieuToiThieu <= ISNULL(ct.TongChiTieu,0)
+            ORDER BY NguongChiTieuToiThieu DESC
+        ) hang;
+
+        UPDATE hv
+           SET TongChiTieu12Thang = ds.TongChiTieu12Thang,
+               DiemLoyalty = ds.DiemLoyalty,
+               MaHang = ds.MaHang
+        OUTPUT inserted.MaHV, SYSDATETIME(),
+               deleted.TongChiTieu12Thang, inserted.TongChiTieu12Thang,
+               deleted.DiemLoyalty, inserted.DiemLoyalty,
+               deleted.MaHang, inserted.MaHang
+        INTO dbo.NHAT_KY_DOI_SOAT
+            (MaHV,ThoiDiem,ChiTieuCu,ChiTieuMoi,DiemCu,DiemMoi,MaHangCu,MaHangMoi)
+        FROM dbo.HOI_VIEN hv
+        JOIN #DoiSoat ds ON ds.MaHV=hv.MaHV
+        WHERE hv.TongChiTieu12Thang <> ds.TongChiTieu12Thang
+           OR hv.DiemLoyalty <> ds.DiemLoyalty
+           OR hv.MaHang <> ds.MaHang;
+        SET @SoHoiVienDieuChinh = @@ROWCOUNT;
+        COMMIT TRANSACTION;
+        SELECT @NgayChot AS NgayChot,@SoHoiVienDieuChinh AS SoHoiVienDuocDoiSoat;
     END TRY
     BEGIN CATCH
         IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
@@ -998,7 +1560,8 @@ BEGIN
 END;
 GO
 
-/* 7. SINH DU LIEU KIEM THU CO TINH LAP LAI (DETERMINISTIC) */
+/* 7. SINH DU LIEU KIEM THU CO TINH LAP LAI (DETERMINISTIC)
+   CHECK_IN duoc sinh 300.001 dong/thang trong 08-10/2026 de sat muc tang truong cua de bai. */
 IF OBJECT_ID('tempdb..#N') IS NOT NULL DROP TABLE #N;
 CREATE TABLE #N(n INT NOT NULL PRIMARY KEY);
 ;WITH D AS
@@ -1010,7 +1573,7 @@ CREATE TABLE #N(n INT NOT NULL PRIMARY KEY);
     FROM D a CROSS JOIN D b CROSS JOIN D c CROSS JOIN D d CROSS JOIN D e CROSS JOIN D f
 )
 INSERT #N(n)
-SELECT CONVERT(INT,n) FROM Nums WHERE n <= 400000;
+SELECT CONVERT(INT,n) FROM Nums WHERE n <= 1000000;
 GO
 
 -- 7.1 Chi nhanh: dung 12 chi nhanh theo mo ta FitLife Hub.
@@ -1029,8 +1592,11 @@ VALUES
 (N'FitLife Hub - Hue',N'TP. Hue','02343820001','05:30','22:00'),
 (N'FitLife Hub - Bien Hoa',N'Bien Hoa, Dong Nai','02513820001','05:30','22:00');
 GO
-INSERT dbo.HANG_HOI_VIEN(TenHang,NguongChiTieuToiThieu)
-VALUES (N'Dong',0),(N'Bac',5000000),(N'Vang',15000000),(N'Kim cuong',30000000),(N'VIP',60000000);
+-- Nguong 5 trieu/15 trieu la gia dinh mo phong cua nhom (de bai khong quy dinh nguong so).
+SET IDENTITY_INSERT dbo.HANG_HOI_VIEN ON;
+INSERT dbo.HANG_HOI_VIEN(MaHang,TenHang,NguongChiTieuToiThieu)
+VALUES (1,N'Silver',0),(2,N'Gold',5000000),(3,N'Platinum',15000000);
+SET IDENTITY_INSERT dbo.HANG_HOI_VIEN OFF;
 GO
 INSERT dbo.GOI_DICH_VU(TenGoi,LoaiGoi,ThoiHanThang,SoBuoiPT,GiaTien,TrangThai)
 VALUES
@@ -1066,15 +1632,15 @@ SELECT 10, 50000 + n*1250,
 FROM #N WHERE n<=100;
 GO
 INSERT dbo.TON_KHO(MaSP,MaCN,SoLuongTon)
-SELECT sp.MaSP,cn.MaCN,100 + ((sp.MaSP*7+cn.MaCN*13)%500)
+SELECT sp.MaSP,cn.MaCN,1000 + ((sp.MaSP*7+cn.MaCN*13)%500)
 FROM dbo.SAN_PHAM sp CROSS JOIN dbo.CHI_NHANH cn;
 GO
 
 -- 7.2 Nhan vien: 10.000 ho so; 6.000 PT, 2.000 le tan, 500 quan ly, con lai ban hang.
 INSERT dbo.NHAN_VIEN(MaCN,HoTen,SDT,ChucVu,NgayVaoLam,TrangThai,LuongCoBan)
 SELECT TOP (10000) ((n-1)%12)+1,
-       CONCAT(N'Nhan vien ',FORMAT(n,'00000')),
-       CONCAT('09',RIGHT('000000000'+CONVERT(varchar(9),n),9)),
+       CONCAT(N'Nhan vien ',RIGHT('00000'+CONVERT(varchar(5),n),5)),
+       CONCAT('09',RIGHT('00000000'+CONVERT(varchar(8),n),8)),
        CASE WHEN n<=6000 THEN N'PT'
             WHEN n<=8000 THEN N'Le tan'
             WHEN n<=8500 THEN N'Quan ly chi nhanh'
@@ -1083,6 +1649,9 @@ SELECT TOP (10000) ((n-1)%12)+1,
 FROM #N WHERE n<=10000
 ORDER BY n;
 GO
+-- Bulk seed co tinh lap lai: tam tat trigger chong chong lan, sau do bat lai va tu kiem tra.
+DISABLE TRIGGER dbo.trg_LSCT_ChongLan ON dbo.LICH_SU_CONG_TAC;
+DISABLE TRIGGER dbo.trg_LSL_ChongLan ON dbo.LICH_SU_LUONG;
 -- Moi nhan vien co 9 giai doan cong tac lien tuc, giai doan cuoi dang mo (90.000 dong).
 INSERT dbo.LICH_SU_CONG_TAC(MaNV,NgayBatDau,MaCN,ChucVu,NgayKetThuc)
 SELECT nv.MaNV,
@@ -1104,6 +1673,24 @@ SELECT nv.MaNV,
 FROM dbo.NHAN_VIEN nv
 CROSS JOIN (VALUES(1),(2),(3),(4),(5),(6),(7),(8),(9)) p(k);
 GO
+ENABLE TRIGGER dbo.trg_LSCT_ChongLan ON dbo.LICH_SU_CONG_TAC;
+ENABLE TRIGGER dbo.trg_LSL_ChongLan ON dbo.LICH_SU_LUONG;
+-- Kiem tra doc lap khong co khoang thoi gian chong lan sau bulk seed.
+IF EXISTS
+(
+    SELECT 1 FROM dbo.LICH_SU_CONG_TAC a
+    JOIN dbo.LICH_SU_CONG_TAC b ON b.MaNV=a.MaNV AND a.NgayBatDau<b.NgayBatDau
+      AND a.NgayBatDau<=ISNULL(b.NgayKetThuc,CONVERT(date,'99991231'))
+      AND b.NgayBatDau<=ISNULL(a.NgayKetThuc,CONVERT(date,'99991231'))
+) THROW 51200,N'Du lieu LICH_SU_CONG_TAC bi chong lan.',1;
+IF EXISTS
+(
+    SELECT 1 FROM dbo.LICH_SU_LUONG a
+    JOIN dbo.LICH_SU_LUONG b ON b.MaNV=a.MaNV AND a.NgayHieuLuc<b.NgayHieuLuc
+      AND a.NgayHieuLuc<=ISNULL(b.NgayHetHieuLuc,CONVERT(date,'99991231'))
+      AND b.NgayHieuLuc<=ISNULL(a.NgayHetHieuLuc,CONVERT(date,'99991231'))
+) THROW 51201,N'Du lieu LICH_SU_LUONG bi chong lan.',1;
+GO
 -- Dong bo chi nhanh va chuc vu hien tai tu giai doan cong tac moi nhat.
 ;WITH MoiNhat AS
 (
@@ -1116,45 +1703,88 @@ GO
 -- Dong bo cache luong tren NHAN_VIEN theo muc luong hieu luc hien tai.
 UPDATE nv SET LuongCoBan = l.MucLuong
 FROM dbo.NHAN_VIEN nv
-CROSS APPLY dbo.fn_LuongTaiNgay(nv.MaNV,CONVERT(date,'2026-12-08')) l;
+CROSS APPLY dbo.fn_LuongTaiNgay(nv.MaNV,CONVERT(date,'2026-12-26')) l;
 GO
-INSERT dbo.HOA_HONG_PT(MucHoaHongBuoi,NgayHieuLuc)
-VALUES (150000,'2024-01-01'),(180000,'2025-07-01'),(200000,'2026-03-15');
+INSERT dbo.HOA_HONG_PT(MucHoaHongBuoi,NgayHieuLuc,NgayHetHieuLuc)
+VALUES (150000,'2024-01-01','2025-06-30'),
+       (180000,'2025-07-01','2026-03-14'),
+       (200000,'2026-03-15',NULL);
 GO
 
--- 7.3 Hoi vien: 100.000 ho so.
-INSERT dbo.HOI_VIEN(HoTen,SDT,Email,CCCD,GioiTinh,NgaySinh,NgayDangKy,TongChiTieuNam,MaHang,DiemLoyalty)
-SELECT TOP (100000) CONCAT(N'Hoi vien ',FORMAT(n,'000000')),
-       CONCAT('08',RIGHT('000000000'+CONVERT(varchar(9),n),9)),
+-- 7.3 Hoi vien: 100.000 ho so; diem va chi tieu duoc tinh tu giao dich, khong gan ngau nhien.
+DECLARE @NgayMoPhong DATE = '2026-12-26';
+INSERT dbo.HOI_VIEN(HoTen,SDT,Email,CCCD,GioiTinh,NgaySinh,NgayDangKy)
+SELECT TOP (100000) CONCAT(N'Hoi vien ',RIGHT('000000'+CONVERT(varchar(6),n),6)),
+       CONCAT('08',RIGHT('00000000'+CONVERT(varchar(8),n),8)),
        CONCAT('hv',n,'@fitlife.test'),
        RIGHT(REPLICATE('0',12)+CONVERT(varchar(12),n),12),
        CASE WHEN n%2=0 THEN N'Nam' ELSE N'Nu' END,
-       DATEADD(DAY,-(7000+(n%9000)),CONVERT(date,'2026-12-08')),
-       DATEADD(DAY,-(n%900),CONVERT(date,'2026-12-08')),
-       (n%60)*100000,
-       ((n-1)%5)+1,
-       n%1500
+       DATEADD(DAY,-(7000+(n%9000)),@NgayMoPhong),
+       DATEADD(DAY,-(n%900),@NgayMoPhong)
 FROM #N WHERE n<=100000
 ORDER BY n;
 GO
 
--- 7.4 80.000 luot dang ky goi; 15% con hieu luc, 85% la lich su het han/het buoi.
+-- 7.4 80.000 dang ky goi co ban; trang thai va han goi khop voi ThoiHanThang.
+DECLARE @NgayMoPhong_Goi DATE = '2026-12-26';
+;WITH N AS
+(
+    SELECT TOP (80000) n FROM #N WHERE n<=80000 ORDER BY n
+)
 INSERT dbo.HOC_VIEN_GOI_TAP(MaHV,MaGoi,NgayBatDau,NgayHetHan,SoBuoiPTConLai,TrangThai)
-SELECT TOP (80000) n.n,
+SELECT n.n,
        ((n.n-1)%10)+1,
-       CASE WHEN n.n%100<15 THEN DATEADD(DAY,-(n.n%90),CONVERT(date,'2026-12-08'))
-            ELSE DATEADD(DAY,-(240+(n.n%900)),CONVERT(date,'2026-12-08')) END,
-       CASE WHEN n.n%100<15 THEN DATEADD(DAY,1+(n.n%45),CONVERT(date,'2026-12-08'))
-            ELSE DATEADD(DAY,60+(n.n%180),DATEADD(DAY,-(240+(n.n%900)),CONVERT(date,'2026-12-08'))) END,
-       CASE WHEN n.n%100<15 AND g.SoBuoiPT>0 THEN 1+(n.n%NULLIF(g.SoBuoiPT,0)) ELSE 0 END,
-       CASE WHEN n.n%100<15 THEN N'ConHieuLuc' WHEN n.n%2=0 THEN N'HetHan' ELSE N'HetBuoi' END
-FROM #N n
+       d.NgayBatDau,
+       DATEADD(DAY,-1,DATEADD(MONTH,g.ThoiHanThang,d.NgayBatDau)),
+       CASE WHEN n.n%100<3 AND g.SoBuoiPT>0 THEN 0
+            WHEN n.n%100<15 AND g.SoBuoiPT>0 THEN g.SoBuoiPT
+            ELSE 0 END,
+       CASE WHEN n.n%100<3 AND g.SoBuoiPT>0 THEN N'HetBuoi'
+            WHEN n.n%100<15 THEN N'ConHieuLuc'
+            ELSE N'HetHan' END
+FROM N n
 JOIN dbo.GOI_DICH_VU g ON g.MaGoi=((n.n-1)%10)+1
-WHERE n.n<=80000
-ORDER BY n.n;
+CROSS APPLY
+(
+    SELECT CASE WHEN n.n%100<15
+                THEN DATEADD(DAY,-(n.n%10),@NgayMoPhong_Goi)
+                ELSE DATEADD(MONTH,-(g.ThoiHanThang+1+(n.n%24)),@NgayMoPhong_Goi)
+           END AS NgayBatDau
+) d;
 GO
 
--- 7.5 120 thiet bi: 10 thiet bi/chi nhanh; MaTB duoc gan co dinh tu 1 den 120.
+-- Them 120.000 goi PT theo 4 ky 6 thang (30.000 hoi vien x 4 ky).
+-- Moi goi co 20 buoi; 3 lich/ky duoc tao ben duoi, phan con lai duoc giu.
+IF OBJECT_ID('tempdb..#PTMap') IS NOT NULL DROP TABLE #PTMap;
+CREATE TABLE #PTMap
+(
+    MaHVGoi INT NOT NULL PRIMARY KEY,
+    MaHV INT NOT NULL,
+    NgayBatDau DATE NOT NULL
+);
+;MERGE dbo.HOC_VIEN_GOI_TAP AS target
+USING
+(
+    SELECT n.n AS MaHV, 8 AS MaGoi, p.NgayBatDau,
+           DATEADD(DAY,-1,DATEADD(MONTH,6,p.NgayBatDau)) AS NgayHetHan
+    FROM #N n
+    CROSS JOIN (VALUES
+        (CONVERT(date,'2025-01-01')),
+        (CONVERT(date,'2025-07-01')),
+        (CONVERT(date,'2026-01-01')),
+        (CONVERT(date,'2026-07-01'))
+    ) p(NgayBatDau)
+    WHERE n.n<=30000
+) AS src
+ON 1=0
+WHEN NOT MATCHED THEN
+    INSERT(MaHV,MaGoi,NgayBatDau,NgayHetHan,SoBuoiPTConLai,TrangThai)
+    VALUES(src.MaHV,src.MaGoi,src.NgayBatDau,src.NgayHetHan,20,
+           CASE WHEN src.NgayHetHan >= CONVERT(date,'2026-12-26') THEN N'ConHieuLuc' ELSE N'HetHan' END)
+OUTPUT inserted.MaHVGoi, src.MaHV, src.NgayBatDau INTO #PTMap(MaHVGoi,MaHV,NgayBatDau);
+GO
+
+-- 7.5 120 thiet bi: 10 thiet bi/chi nhanh.
 SET IDENTITY_INSERT dbo.THIET_BI ON;
 INSERT dbo.THIET_BI(MaTB,MaCN,TenTB,LoaiTB)
 SELECT n,((n-1)%12)+1,CONCAT(N'Thiet bi check-in ',n),
@@ -1163,62 +1793,164 @@ FROM #N WHERE n<=120;
 SET IDENTITY_INSERT dbo.THIET_BI OFF;
 GO
 
--- 7.6 360.000 lich hen PT, phan bo 60 lich/PT trong 24 thang, khong chong gio.
-INSERT dbo.LICH_HEN_PT(MaPT,MaHV,MaCN,NgayGio,GioBatDau,GioKetThuc,TrangThai)
+-- Bulk seed lich PT theo cac slot da sap lich, khong can trigger row-by-row trong luc nap.
+DISABLE TRIGGER dbo.trg_LICH_HEN_PT_Insert_Validate ON dbo.LICH_HEN_PT;
+-- 7.6 360.000 lich PT: moi goi PT phat sinh 3 lich trong han goi; moi PT khong bi trung gio.
+INSERT dbo.LICH_HEN_PT(MaPT,MaHV,MaCN,NgayGio,GioBatDau,GioKetThuc,MaHVGoi,TrangThai)
 SELECT pt.MaPT,
-       ((n.n-1)%100000)+1,
-       ((pt.MaPT + p.PeriodNo*5 - 1)%12)+1,
-       d.NgayTap,
-       TIMEFROMPARTS(6+(pt.MaPT%10),0,0,0,0),
-       TIMEFROMPARTS(7+(pt.MaPT%10),0,0,0,0),
-       CASE WHEN n.n%100<85 THEN N'DaHoanThanh' ELSE N'DaHuy' END
-FROM #N n
-CROSS APPLY (SELECT ((n.n-1)%6000)+1 AS MaPT, (n.n-1)/6000 AS CycleNo) pt
-CROSS APPLY (SELECT CONVERT(date,DATEADD(DAY,pt.CycleNo*12+(pt.MaPT%7),CONVERT(date,'2025-01-01'))) AS NgayTap) d
-CROSS APPLY (SELECT (DATEDIFF(MONTH,CONVERT(date,'2024-01-01'),d.NgayTap)/4)+1 AS PeriodNo) p
-WHERE n.n<=360000;
+       m.MaHV,
+       cn.MaCN,
+       dt.NgayTap,
+       TIMEFROMPARTS(6+pt.Slot*2,0,0,0,0),
+       TIMEFROMPARTS(7+pt.Slot*2,0,0,0,0),
+       m.MaHVGoi,
+       CASE WHEN (m.MaHV*7 + DATEDIFF(MONTH,CONVERT(date,'2025-01-01'),m.NgayBatDau)*13 + ses.SessionNo*17)%100 < 15
+            THEN N'DaHuy' ELSE N'DaHoanThanh' END
+FROM #PTMap m
+CROSS JOIN (VALUES(1),(2),(3)) ses(SessionNo)
+CROSS APPLY (SELECT DATEADD(DAY,7+(ses.SessionNo-1)*60,m.NgayBatDau) AS NgayTap) dt
+CROSS APPLY (SELECT ((m.MaHV-1)%6000)+1 AS MaPT, ((m.MaHV-1)/6000) AS Slot) pt
+CROSS APPLY dbo.fn_ChiNhanhTaiThoiDiem(pt.MaPT,dt.NgayTap) cn;
 GO
-
--- 7.7 80.000 hoa don, 80.000 chi tiet hoa don, 80.000 dong lich su diem.
-INSERT dbo.HOA_DON(NgayLap,TongTien,MaHV,MaNV,MaCN,HinhThucThanhToan)
-SELECT TOP (80000) DATEADD(MINUTE,n.n%1440,DATEADD(DAY,n.n%730,CONVERT(datetime2(0),'2025-01-01'))),
-       g.GiaTien,
-       n.n,
-       ((n.n-1)%10000)+1,
-       ((n.n-1)%12)+1,
-       CASE WHEN n.n%3=0 THEN N'Tien mat' WHEN n.n%3=1 THEN N'Chuyen khoan' ELSE N'The' END
-FROM #N n
-JOIN dbo.GOI_DICH_VU g ON g.MaGoi=((n.n-1)%10)+1
-WHERE n.n<=80000
-ORDER BY n.n;
-GO
-INSERT dbo.CHI_TIET_HOA_DON(MaHD,MaGoi,MaHVGoi,SoLuong,DonGia,GiamGia,TongTien)
-SELECT hvgt.MaHVGoi, hvgt.MaGoi, hvgt.MaHVGoi, 1, g.GiaTien, 0, g.GiaTien
+-- So buoi con lai = 20 tru so buoi da hoan thanh; lich huy da duoc hoan buoi.
+;WITH DaHoanThanh AS
+(
+    SELECT MaHVGoi,COUNT(*) AS SoBuoiDaDung
+    FROM dbo.LICH_HEN_PT
+    WHERE TrangThai=N'DaHoanThanh'
+    GROUP BY MaHVGoi
+)
+UPDATE hvgt
+SET SoBuoiPTConLai = g.SoBuoiPT - ISNULL(d.SoBuoiDaDung,0)
 FROM dbo.HOC_VIEN_GOI_TAP hvgt
 JOIN dbo.GOI_DICH_VU g ON g.MaGoi=hvgt.MaGoi
-WHERE hvgt.MaHVGoi<=80000;
+LEFT JOIN DaHoanThanh d ON d.MaHVGoi=hvgt.MaHVGoi
+WHERE hvgt.MaHVGoi IN (SELECT MaHVGoi FROM #PTMap);
 GO
-INSERT dbo.LICH_SU_DIEM(ThoiDiem,DiemCong,MaHD,MaHV)
-SELECT hd.NgayLap, CONVERT(INT,FLOOR(hd.TongTien/10000.0)), hd.MaHD, hd.MaHV
-FROM dbo.HOA_DON hd;
-GO
--- Cap nhat tieu dung mo phong theo hoa don da phat sinh.
-;WITH S AS (SELECT MaHV,SUM(TongTien) AS Tong FROM dbo.HOA_DON GROUP BY MaHV)
-UPDATE hv SET TongChiTieuNam = hv.TongChiTieuNam + s.Tong
-FROM dbo.HOI_VIEN hv JOIN S s ON s.MaHV=hv.MaHV;
+ENABLE TRIGGER dbo.trg_LICH_HEN_PT_Insert_Validate ON dbo.LICH_HEN_PT;
+-- Kiem tra doc lap: moi lich gan dung goi PT, hoi vien, chi nhanh cong tac va khong chong gio.
+IF EXISTS
+(
+    SELECT 1
+    FROM dbo.LICH_HEN_PT lh
+    JOIN dbo.HOC_VIEN_GOI_TAP hvgt ON hvgt.MaHVGoi=lh.MaHVGoi
+    JOIN dbo.GOI_DICH_VU g ON g.MaGoi=hvgt.MaGoi
+    OUTER APPLY dbo.fn_ChiNhanhTaiThoiDiem(lh.MaPT,lh.NgayGio) cn
+    WHERE hvgt.MaHV<>lh.MaHV OR g.SoBuoiPT<=0
+       OR lh.NgayGio<hvgt.NgayBatDau OR lh.NgayGio>hvgt.NgayHetHan
+       OR cn.MaCN IS NULL OR cn.MaCN<>lh.MaCN OR ISNULL(cn.ChucVu,N'') NOT LIKE N'PT%'
+) THROW 51202,N'Du lieu LICH_HEN_PT khong hop le.',1;
+IF EXISTS
+(
+    SELECT 1
+    FROM dbo.LICH_HEN_PT a
+    JOIN dbo.LICH_HEN_PT b
+      ON b.MaPT=a.MaPT AND b.NgayGio=a.NgayGio AND a.MaLH<b.MaLH
+     AND a.TrangThai IN (N'DaDat',N'DaHoanThanh')
+     AND b.TrangThai IN (N'DaDat',N'DaHoanThanh')
+     AND a.GioBatDau<b.GioKetThuc AND a.GioKetThuc>b.GioBatDau
+) THROW 51203,N'Du lieu LICH_HEN_PT co lich PT chong gio.',1;
 GO
 
--- 7.8 360.000 check-in, co thoi gian vao/ra day du de test partition va index.
+-- 7.7 80.000 hoa don goi tap; map MaHVGoi -> MaHD bang MERGE OUTPUT, khong gia dinh hai IDENTITY bang nhau.
+IF OBJECT_ID('tempdb..#HDMap') IS NOT NULL DROP TABLE #HDMap;
+CREATE TABLE #HDMap(MaHVGoi INT NOT NULL PRIMARY KEY, MaHD INT NOT NULL UNIQUE);
+;MERGE dbo.HOA_DON AS target
+USING
+(
+    SELECT hvgt.MaHVGoi,hvgt.MaHV,hvgt.MaGoi,
+           DATEADD(MINUTE,hvgt.MaHVGoi%1440,
+                   DATEADD(DAY,(hvgt.MaHVGoi-1)%725,CONVERT(datetime2(0),'2025-01-01'))) AS NgayLap,
+           6000+((hvgt.MaHVGoi-1)%12)+1 AS MaNV, -- le tan duoc phan cong tai cung chi nhanh
+           ((hvgt.MaHVGoi-1)%12)+1 AS MaCN,
+           CASE WHEN hvgt.MaHVGoi%3=0 THEN N'Tien mat'
+                WHEN hvgt.MaHVGoi%3=1 THEN N'VNPay' ELSE N'The' END AS HinhThucThanhToan
+    FROM dbo.HOC_VIEN_GOI_TAP hvgt
+    WHERE hvgt.MaHVGoi<=80000
+) AS src
+ON 1=0
+WHEN NOT MATCHED THEN
+    INSERT(NgayLap,TongTien,MaHV,MaNV,MaCN,HinhThucThanhToan)
+    VALUES(src.NgayLap,0,src.MaHV,src.MaNV,src.MaCN,src.HinhThucThanhToan)
+OUTPUT src.MaHVGoi,inserted.MaHD INTO #HDMap(MaHVGoi,MaHD);
+
+-- Moi hoa don co dong goi tap tuong ung.
+INSERT dbo.CHI_TIET_HOA_DON(MaHD,MaGoi,MaSP,MaHVGoi,SoLuong,DonGia,GiamGia,TongTien)
+SELECT map.MaHD,hvgt.MaGoi,NULL,hvgt.MaHVGoi,1,g.GiaTien,0,g.GiaTien
+FROM #HDMap map
+JOIN dbo.HOC_VIEN_GOI_TAP hvgt ON hvgt.MaHVGoi=map.MaHVGoi
+JOIN dbo.GOI_DICH_VU g ON g.MaGoi=hvgt.MaGoi;
+
+-- 20.000 hoa don trong so tren co them mot dong san pham de mo phong hoa don hon hop.
+INSERT dbo.CHI_TIET_HOA_DON(MaHD,MaGoi,MaSP,MaHVGoi,SoLuong,DonGia,GiamGia,TongTien)
+SELECT map.MaHD,NULL,sp.MaSP,NULL,1,sp.GiaBan,0,sp.GiaBan
+FROM #HDMap map
+JOIN dbo.HOC_VIEN_GOI_TAP hvgt ON hvgt.MaHVGoi=map.MaHVGoi
+JOIN dbo.SAN_PHAM sp ON sp.MaSP=((hvgt.MaHVGoi-1)%100)+1
+WHERE hvgt.MaHVGoi%4=0;
+
+-- Tru ton kho cho cac dong san pham da ban trong du lieu seed.
+;WITH DaBan AS
+(
+    SELECT hd.MaCN,ct.MaSP,SUM(ct.SoLuong) AS SoLuongBan
+    FROM dbo.CHI_TIET_HOA_DON ct
+    JOIN dbo.HOA_DON hd ON hd.MaHD=ct.MaHD
+    WHERE ct.MaSP IS NOT NULL
+    GROUP BY hd.MaCN,ct.MaSP
+)
+UPDATE tk SET SoLuongTon=tk.SoLuongTon-db.SoLuongBan
+FROM dbo.TON_KHO tk JOIN DaBan db ON db.MaCN=tk.MaCN AND db.MaSP=tk.MaSP;
+GO
+
+-- 7.8 Lich su diem: 1 diem / 100.000 VND; trigger tu dong cong DiemLoyalty.
+INSERT dbo.LICH_SU_DIEM(ThoiDiem,DiemCong,MaHD,MaHV)
+SELECT hd.NgayLap,CONVERT(INT,FLOOR(hd.TongTien/100000.0)),hd.MaHD,hd.MaHV
+FROM dbo.HOA_DON hd;
+GO
+
+-- 7.9 Tinh chi tieu rolling 12 thang va hang tu hoa don; khong gan ngau nhien theo vong lap.
+EXEC dbo.sp_DoiSoatDem @NgayChot='2026-12-26';
+GO
+
+-- 7.10 900.003 CHECK_IN: 300.001 dong moi thang trong 08-10/2026 (>300.000 dong/thang).
 INSERT dbo.CHECK_IN(MaHV,MaTB,MaCN,ThoiGianVao,ThoiGianRa)
 SELECT ((n.n-1)%100000)+1,
        ((n.n-1)%120)+1,
        (((n.n-1)%120)%12)+1,
-       DATEADD(MINUTE,n.n%1440,DATEADD(DAY,(n.n-1)%730,CONVERT(datetime2(0),'2025-01-01'))),
-       DATEADD(MINUTE,45,DATEADD(MINUTE,n.n%1440,DATEADD(DAY,(n.n-1)%730,CONVERT(datetime2(0),'2025-01-01'))))
-FROM #N n WHERE n.n<=360000;
+       t.ThoiGianVao,
+       DATEADD(MINUTE,45,t.ThoiGianVao)
+FROM #N n
+CROSS APPLY
+(
+    SELECT DATEADD(MONTH,(n.n-1)/300001,CONVERT(datetime2(0),'2026-08-01')) AS MonthStart
+) m
+CROSS APPLY
+(
+    SELECT DATEADD(SECOND,
+                   CONVERT(INT, CONVERT(BIGINT,((n.n-1)%300001)) *
+                       (DATEDIFF(SECOND,m.MonthStart,DATEADD(MONTH,1,m.MonthStart))-1) / 300000),
+                   m.MonthStart) AS ThoiGianVao
+) t
+WHERE n.n<=900003;
 GO
 
--- 7.9 Tao du lieu bang tong hop tu hoa don goc (ngay + chi nhanh).
+-- 7.11 5 phong/chi nhanh; suc chua duoc dung khi tinh ty le lap day.
+INSERT dbo.PHONG_TAP(MaCN,SoPhong,TenPhong,SucChua)
+SELECT cn.MaCN,v.SoPhong,
+       CONCAT(N'Phong ',v.SoPhong,N' - ',cn.TenCN),
+       CASE WHEN v.SoPhong=1 THEN 80 ELSE 40 END
+FROM dbo.CHI_NHANH cn
+CROSS JOIN (VALUES(1),(2),(3),(4),(5)) v(SoPhong);
+GO
+
+-- Gan moi luot check-in vao mot phong de co du lieu dem so nguoi dang tap dong thoi.
+INSERT dbo.LUOT_SU_DUNG_PHONG(MaCheckIn,MaPhong,MaHV,ThoiGianVao,ThoiGianRa)
+SELECT ci.MaCheckIn,p.MaPhong,ci.MaHV,ci.ThoiGianVao,ci.ThoiGianRa
+FROM dbo.CHECK_IN ci
+JOIN dbo.PHONG_TAP p ON p.MaCN=ci.MaCN AND p.SoPhong=(ci.MaHV%5)+1;
+GO
+
+-- 7.12 Tao du lieu bang tong hop tu hoa don goc (ngay + chi nhanh).
 INSERT dbo.TH_DOANH_THU_NGAY(Ngay,MaCN,SoHoaDon,DoanhThu)
 SELECT CONVERT(date,NgayLap),MaCN,COUNT(*),SUM(TongTien)
 FROM dbo.HOA_DON
@@ -1242,17 +1974,30 @@ UNION ALL SELECT N'HOA_DON', COUNT_BIG(*) FROM dbo.HOA_DON
 UNION ALL SELECT N'CHI_TIET_HOA_DON', COUNT_BIG(*) FROM dbo.CHI_TIET_HOA_DON
 UNION ALL SELECT N'LICH_SU_DIEM', COUNT_BIG(*) FROM dbo.LICH_SU_DIEM
 UNION ALL SELECT N'CHECK_IN', COUNT_BIG(*) FROM dbo.CHECK_IN
+UNION ALL SELECT N'PHONG_TAP', COUNT_BIG(*) FROM dbo.PHONG_TAP
+UNION ALL SELECT N'LUOT_SU_DUNG_PHONG', COUNT_BIG(*) FROM dbo.LUOT_SU_DUNG_PHONG
 UNION ALL SELECT N'LICH_SU_LUONG', COUNT_BIG(*) FROM dbo.LICH_SU_LUONG
 UNION ALL SELECT N'LICH_SU_CONG_TAC', COUNT_BIG(*) FROM dbo.LICH_SU_CONG_TAC
 UNION ALL SELECT N'BANG_LUONG_THANG', COUNT_BIG(*) FROM dbo.BANG_LUONG_THANG
 UNION ALL SELECT N'CHI_TIET_HOA_HONG', COUNT_BIG(*) FROM dbo.CHI_TIET_HOA_HONG
 ORDER BY TenBang;
 GO
+-- Kiem chung rieng yeu cau tang truong CHECK_IN: 300.001 dong cho moi thang 08-10/2026.
+SELECT CONVERT(char(7), ThoiGianVao, 120) AS Thang, COUNT_BIG(*) AS SoDong
+FROM dbo.CHECK_IN
+GROUP BY CONVERT(char(7), ThoiGianVao, 120)
+ORDER BY Thang;
+GO
 
 /* 10. CAC TRUY VAN MAU DUNG DE DO PERFORMANCE (P1, P2, P3, HR) */
 -- P1-Q1: tim goi con hieu luc cua mot hoi vien; dieu kien SARGable.
-DECLARE @MaHV_Test INT = 1, @HomNay DATE = CONVERT(date,GETDATE());
-SELECT MaHVGoi, MaGoi, NgayBatDau, NgayHetHan, SoBuoiPTConLai
+DECLARE @MaHV_Test INT, @HomNay DATE = CONVERT(date,GETDATE());
+SELECT TOP (1) @MaHV_Test=MaHV
+FROM dbo.HOC_VIEN_GOI_TAP
+WHERE TrangThai=N'ConHieuLuc'
+  AND NgayBatDau<=@HomNay AND NgayHetHan>=@HomNay
+ORDER BY NgayHetHan;
+SELECT MaHVGoi,MaGoi,NgayBatDau,NgayHetHan,SoBuoiPTConLai
 FROM dbo.HOC_VIEN_GOI_TAP
 WHERE MaHV=@MaHV_Test AND TrangThai=N'ConHieuLuc'
   AND NgayBatDau<=@HomNay AND NgayHetHan>=@HomNay;
@@ -1301,6 +2046,19 @@ FROM dbo.TH_DOANH_THU_NGAY
 WHERE Ngay>=@ThangBaoCao AND Ngay<DATEADD(MONTH,1,@ThangBaoCao)
 GROUP BY MaCN ORDER BY MaCN;
 GO
+-- P3-Q4: ty le lap day thuc tai mot thoi diem = so nguoi dang o phong / suc chua.
+DECLARE @ThoiDiemLapDay DATETIME2(0)='2026-10-15T18:00:00';
+SELECT p.MaCN,p.MaPhong,p.TenPhong,p.SucChua,
+       COUNT_BIG(l.MaLuot) AS SoNguoiDangTap,
+       CONVERT(DECIMAL(6,2),COUNT_BIG(l.MaLuot)*100.0/NULLIF(p.SucChua,0)) AS TyLeLapDayPhanTram
+FROM dbo.PHONG_TAP p
+LEFT JOIN dbo.LUOT_SU_DUNG_PHONG l
+  ON l.MaPhong=p.MaPhong
+ AND l.ThoiGianVao<=@ThoiDiemLapDay
+ AND (l.ThoiGianRa IS NULL OR l.ThoiGianRa>@ThoiDiemLapDay)
+GROUP BY p.MaCN,p.MaPhong,p.TenPhong,p.SucChua
+ORDER BY p.MaCN,p.MaPhong;
+GO
 -- NS1: chi nhanh PT tai ngay day.
 SELECT * FROM dbo.fn_ChiNhanhTaiThoiDiem(1,'2026-10-10');
 GO
@@ -1313,16 +2071,45 @@ GO
 
 /* 11. LENH KIEM THU CAC PROCEDURE (BO COMMENT DE CHAY TUNG CA) */
 -- EXEC dbo.sp_CheckIn_HoiVien @MaHV=1, @MaTB=1;
+-- Sau khi check-in thanh cong, goi sp_BatDauSuDungPhong voi MaCheckIn vua duoc tra ve va MaPhong cua chi nhanh.
 -- EXEC dbo.sp_CheckOut_HoiVien @MaHV=1;
--- EXEC dbo.sp_DatLichHenPT @MaPT=1,@MaHV=7,@MaCN=10,@NgayGio='2026-12-10',@GioBatDau='18:00',@GioKetThuc='19:00';
+-- EXEC dbo.sp_DatLichHenPT @MaPT=1,@MaHV=7,@MaCN=10,@NgayGio='2026-12-10',@GioBatDau='18:00',@GioKetThuc='19:00',@MaHVGoi=NULL;
+-- EXEC dbo.sp_HuyLichHenPT @MaLH=1;
 -- EXEC dbo.sp_DieuChuyenNhanVien @MaNV=1,@MaCN_Moi=2,@NgayChuyen='2027-01-01',@ChucVuMoi=N'PT';
 -- EXEC dbo.sp_CapNhatLuong @MaNV=1,@MucLuongMoi=15000000,@NgayHieuLuc='2027-01-01';
--- EXEC dbo.sp_ThanhToanGoiTap @MaHV=90001,@MaNV=1,@MaCN=1,@MaGoi=1,@HinhThucThanhToan=N'Chuyen khoan';
+-- EXEC dbo.sp_ThanhToanGoiTap @MaHV=90001,@MaNV=6001,@MaCN=1,@MaGoi=1,@HinhThucThanhToan=N'VNPay';
+-- EXEC dbo.sp_ThanhToanSanPham @MaHV=90001,@MaNV=6001,@MaCN=1,@MaSP=1,@SoLuong=1,@HinhThucThanhToan=N'The';
+-- EXEC dbo.sp_DoiSoatDem @NgayChot='2026-12-26';
+-- EXEC dbo.sp_TaoPartitionCheckInThangMoi @NgayDauThang='2027-02-01';
+-- EXEC dbo.sp_ThemNhanVien @MaCN=1,@HoTen=N'PT moi',@ChucVu=N'PT',@NgayVaoLam='2026-12-26',@LuongCoBan=10000000;
+-- EXEC dbo.sp_NghiViec @MaNV=1,@NgayNghi='2027-01-01';
 -- EXEC dbo.sp_DieuChinhTonKho @MaSP=1,@MaCN=1,@SoLuongThayDoi=-1;
 -- EXEC dbo.sp_TinhLuongThang @Thang=12,@Nam=2026;
 
 /* 12. KIEM TRA KHOA NGOAI MOI CO DU LIEU HOP LE KHONG */
 DBCC CHECKCONSTRAINTS WITH ALL_CONSTRAINTS;
+GO
+-- Kiem tra nghiep vu: 3 hang; diem bang tong ledger; hang khop nguong; goi PT va phong khop.
+SELECT COUNT(*) AS SoHangHoiVien FROM dbo.HANG_HOI_VIEN;
+SELECT COUNT(*) AS SoHoiVienLechDiem
+FROM dbo.HOI_VIEN hv
+WHERE hv.DiemLoyalty <> ISNULL((SELECT SUM(ls.DiemCong) FROM dbo.LICH_SU_DIEM ls WHERE ls.MaHV=hv.MaHV),0);
+SELECT COUNT(*) AS SoHoiVienLechHang
+FROM dbo.HOI_VIEN hv
+WHERE hv.MaHang <> (SELECT TOP(1) h.MaHang FROM dbo.HANG_HOI_VIEN h
+                    WHERE h.NguongChiTieuToiThieu<=hv.TongChiTieu12Thang
+                    ORDER BY h.NguongChiTieuToiThieu DESC);
+SELECT COUNT(*) AS SoLichHenSaiGoiPT
+FROM dbo.LICH_HEN_PT lh
+JOIN dbo.HOC_VIEN_GOI_TAP hvgt ON hvgt.MaHVGoi=lh.MaHVGoi
+JOIN dbo.GOI_DICH_VU g ON g.MaGoi=hvgt.MaGoi
+WHERE hvgt.MaHV<>lh.MaHV OR g.SoBuoiPT<=0
+   OR lh.NgayGio<hvgt.NgayBatDau OR lh.NgayGio>hvgt.NgayHetHan;
+SELECT COUNT(*) AS SoLuotSuDungPhongSaiChiNhanh
+FROM dbo.LUOT_SU_DUNG_PHONG l
+JOIN dbo.CHECK_IN ci ON ci.MaCheckIn=l.MaCheckIn
+JOIN dbo.PHONG_TAP p ON p.MaPhong=l.MaPhong
+WHERE l.MaHV<>ci.MaHV OR p.MaCN<>ci.MaCN;
 GO
 -- Dem so partition co du lieu cua CHECK_IN.
 SELECT p.partition_number, p.rows
@@ -1331,5 +2118,5 @@ WHERE p.object_id=OBJECT_ID(N'dbo.CHECK_IN') AND p.index_id=1
 ORDER BY p.partition_number;
 GO
 
-PRINT N'Hoan tat tao FitLifeHub_GD2_Demo. Hay xem ket qua dem dong va thu chay tung procedure o muc 11.';
+PRINT N'Hoan tat tao FitLifeHub. Hay xem ket qua dem dong, cac truy van doi soat va thu chay procedure o muc 11.';
 GO
