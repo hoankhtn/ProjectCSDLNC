@@ -54,9 +54,9 @@ html, body { margin: 0; background: var(--bg); color: var(--text); font-family: 
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 12px; font-family: var(--font-head); font-weight: 600; font-size: 18px; }
 .logo { width: 28px; height: 28px; border-radius: 8px; background: var(--gold); color: var(--on-gold); display: grid; place-items: center; }
 .nav { display: flex; flex-direction: column; gap: 6px; margin-top: 28px; }
-.nav a { padding: 12px; border-radius: 12px; color: #d9d4c6; text-decoration: none; }
-.nav a:hover { background: rgba(255, 255, 255, 0.05); }
+.nav a { padding: 12px; border-radius: 12px; color: #fff; text-decoration: none; }
 .nav a.active { background: var(--gold-soft); color: var(--gold); font-weight: 600; }
+.nav a:hover { background: #fff; color: #000; }
 .userbox { margin-top: auto; padding: 16px 12px 0; border-top: 1px solid var(--line); }
 .u-name { font-weight: 600; }
 .u-role { font-size: 12px; color: var(--muted); margin-top: 2px; }

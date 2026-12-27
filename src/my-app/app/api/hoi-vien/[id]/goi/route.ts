@@ -5,7 +5,7 @@ import { guard } from "@/lib/auth";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const s = await guard(req, ["QuanLy", "HoiVien"]);
+    const s = await guard(req, ["QuanLy", "HoiVien", "LeTan"]);
     const maHV = int((await params).id, "Mã hội viên");
     if (s.role === "HoiVien" && maHV !== s.hv) throw new AppError("Bạn không có quyền xem dữ liệu của hội viên khác.", "forbidden");
     const ngay = date(new URL(req.url).searchParams.get("ngay"), "Ngày");

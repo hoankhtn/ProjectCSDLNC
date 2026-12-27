@@ -2,9 +2,10 @@ import { repo } from "@/lib/repo";
 import { ok, fail, optInt } from "@/lib/http";
 import { AppError } from "@/lib/errors";
 import { audit, checkPasswordPolicy, guard, hashPassword, randomPassword } from "@/lib/auth";
+import { usernameForRole } from "@/lib/usernames";
 import type { Role } from "@/lib/types";
 
-const ROLES: Role[] = ["QuanLy", "PT", "HoiVien"];
+const ROLES: Role[] = ["QuanLy", "PT", "HoiVien", "LeTan", "NVBH"];
 
 export async function GET(req: Request) {
   try {
@@ -23,12 +24,17 @@ export async function POST(req: Request) {
     const b = await req.json().catch(() => ({}));
     const vaiTro = b.vaiTro as Role;
     if (!ROLES.includes(vaiTro)) throw new AppError("Vai trò không hợp lệ.");
-    const maNV = vaiTro === "PT" ? optInt(String(b.maNV ?? "")) : undefined;
+    const isStaff = vaiTro === "PT" || vaiTro === "LeTan" || vaiTro === "NVBH";
+    const maNV = isStaff ? optInt(String(b.maNV ?? "")) : undefined;
     const maHV = vaiTro === "HoiVien" ? optInt(String(b.maHV ?? "")) : undefined;
-    if (vaiTro === "PT" && !maNV) throw new AppError("Chọn PT cần tạo tài khoản.");
+    if (isStaff && !maNV) throw new AppError("Chọn nhân viên cần tạo tài khoản.");
     if (vaiTro === "HoiVien" && !maHV) throw new AppError("Chọn hội viên cần tạo tài khoản.");
-    const ten = String(b.tenDangNhap ?? (vaiTro === "PT" ? `pt${maNV}` : vaiTro === "HoiVien" ? `hv${maHV}` : "")).trim().toLowerCase();
-    if (!/^[a-z0-9._-]{3,50}$/.test(ten)) throw new AppError("Tên đăng nhập 3–50 ký tự, chỉ gồm chữ thường, số, dấu . _ -");
+    const tenCoSo = String(b.tenDangNhap ?? (
+      vaiTro === "PT" ? `pt${maNV}` :
+      vaiTro === "HoiVien" ? `hv${maHV}` :
+      isStaff ? `nv${maNV}` : ""
+    ));
+    const ten = usernameForRole(tenCoSo, vaiTro);
     const matKhau = b.matKhau ? String(b.matKhau) : randomPassword();
     checkPasswordPolicy(matKhau);
     const hoTen = vaiTro === "QuanLy" ? String(b.hoTen ?? "").trim().slice(0, 100) : undefined;

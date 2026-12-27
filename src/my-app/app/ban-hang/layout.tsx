@@ -18,7 +18,7 @@ async function SalesShell({ children }: { children: React.ReactNode }) {
 }
 
 export default async function SalesLayout({ children }: { children: React.ReactNode }) {
-  await requirePage("QuanLy");
+  await requirePage(["QuanLy", "NVBH"]);
   return (
     <Suspense
       fallback={

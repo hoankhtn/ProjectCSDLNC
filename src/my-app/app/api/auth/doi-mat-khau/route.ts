@@ -5,7 +5,7 @@ import { audit, checkPasswordPolicy, guard, hashPassword, verifyPassword } from 
 
 export async function POST(req: Request) {
   try {
-    const s = await guard(req, ["QuanLy", "PT", "HoiVien"]);
+    const s = await guard(req, ["QuanLy", "PT", "HoiVien", "LeTan", "NVBH"]);
     const b = await req.json().catch(() => ({}));
     const cu = String(b.matKhauCu ?? "");
     const moi = String(b.matKhauMoi ?? "");

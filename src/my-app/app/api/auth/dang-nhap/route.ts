@@ -2,6 +2,7 @@ import { repo } from "@/lib/repo";
 import { ok, fail } from "@/lib/http";
 import { AppError } from "@/lib/errors";
 import { HOME, audit, hashPassword, startSession, verifyPassword } from "@/lib/auth";
+import { normalizeUsername } from "@/lib/usernames";
 
 let dummy: Promise<string> | null = null; // so sanh gia khi khong co tai khoan => thoi gian phan hoi khong lo ten dang nhap ton tai
 
@@ -10,9 +11,9 @@ export async function POST(req: Request) {
     const origin = req.headers.get("origin");
     if (origin && new URL(origin).host !== req.headers.get("host")) throw new AppError("Yêu cầu không hợp lệ.", "forbidden");
     const b = await req.json().catch(() => ({}));
-    const ten = String(b.tenDangNhap ?? "").trim().toLowerCase().slice(0, 50);
+    const ten = normalizeUsername(String(b.tenDangNhap ?? ""));
     const pw = String(b.matKhau ?? "").slice(0, 100);
-    if (!ten || !pw) throw new AppError("Nhập tên đăng nhập và mật khẩu.");
+    if (!ten || !pw) throw new AppError("Nhập tên đăng nhập có hậu tố vai trò và mật khẩu.");
     const GENERIC = new AppError("Sai tên đăng nhập hoặc mật khẩu.", "auth");
 
     const acc = await repo.timTaiKhoan(ten);

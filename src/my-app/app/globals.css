@@ -4,3 +4,12 @@
 @import "./sales.css";
 @import "./branch-management.css";
 @import "./gym.css";
+
+.staff-nav a {
+  color: #fff;
+}
+
+.staff-nav a:hover {
+  color: #000;
+  background: #fff;
+}

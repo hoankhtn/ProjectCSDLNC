@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./auth.css";
+import "./portal.css";
 import { ToastHost, ToastProvider } from "@/components/ToastProvider";
 
 export const metadata: Metadata = {
