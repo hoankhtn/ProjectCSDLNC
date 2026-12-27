@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { STATUS_LABEL, money, strip } from "@/lib/format";
-import type { InventoryItem } from "@/lib/types";
+import type { InventoryItem } from "@/lib/sales-types";
 
 export function InventoryTable({ items, initialQuery }: { items: InventoryItem[]; initialQuery: string }) {
   const [q, setQ] = useState(initialQuery);

@@ -4,7 +4,7 @@ import Link from "next/link";
 export function Header() {
   return (
     <header className="top-header">
-      <Link className="brand" href="/" aria-label="FitLife Hub - Trang chủ">
+      <Link className="branch-brand" href="/quan-ly" aria-label="FitLife Hub - Trang chủ">
         <span className="brand-mark"><Dumbbell size={23} strokeWidth={2.6} /></span>
         <span>FitLife <b>Hub</b></span>
       </Link>

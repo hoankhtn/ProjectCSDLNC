@@ -1,5 +1,5 @@
 import { dmy, hdCode, hm, money } from "@/lib/format";
-import type { CreatedInvoice } from "@/lib/types";
+import type { CreatedInvoice } from "@/lib/sales-types";
 
 const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));

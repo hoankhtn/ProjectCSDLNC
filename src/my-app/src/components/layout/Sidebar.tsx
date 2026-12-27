@@ -20,9 +20,9 @@ export function Sidebar({ onAdd }: SidebarProps) {
       <button className="mobile-menu icon-button" type="button" onClick={() => setMobileOpen(true)} aria-label="Mở menu">
         <Menu size={21} />
       </button>
-      {mobileOpen && <button className="sidebar-backdrop" onClick={() => setMobileOpen(false)} aria-label="Đóng menu" />}
-      <aside className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}>
-        <button className="sidebar-mobile-close icon-button" type="button" onClick={() => setMobileOpen(false)} aria-label="Đóng menu">
+      {mobileOpen && <button className="branch-sidebar-backdrop" onClick={() => setMobileOpen(false)} aria-label="Đóng menu" />}
+      <aside className={`branch-sidebar ${mobileOpen ? "branch-sidebar-open" : ""}`}>
+        <button className="branch-sidebar-mobile-close icon-button" type="button" onClick={() => setMobileOpen(false)} aria-label="Đóng menu">
           <X size={19} />
         </button>
         <div className="profile-block">

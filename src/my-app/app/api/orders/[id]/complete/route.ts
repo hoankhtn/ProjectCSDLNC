@@ -1,9 +1,11 @@
 import { errorResponse } from "@/lib/server/errors";
+import { guard } from "@/lib/auth";
 import { completeOrder } from "@/lib/server/orders";
 import { jsonBody, orderIdFrom } from "@/lib/server/route-utils";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
+    await guard(req, ["QuanLy"]);
     const id = await orderIdFrom(ctx.params);
     const body = await jsonBody(req);
     const invoice = await completeOrder(id, {

@@ -1,42 +1,50 @@
-# FitLife Hub — Quản lý chi nhánh
+# FitLife Hub
 
-Trang quản lý chi nhánh chạy trên Next.js, React, Tailwind CSS và Prisma 7 với SQL Server. Trình duyệt gọi Next.js API; Prisma và `DATABASE_URL` chỉ được dùng phía server.
+Ứng dụng Next.js App Router cho quản lý phòng tập, chi nhánh, lịch PT, hội viên, gói tập và bán hàng. Dữ liệu lưu trên SQL Server; các luồng PT/hội viên có chế độ demo trong bộ nhớ.
 
-## Database
+## Chức năng
 
-Database mẫu được tạo bằng `..\..\data\DATA.sql`. Cấu hình `DATABASE_URL` trong `.env` để trỏ tới database `FitLifeHub`, sau đó chạy một lần phần mở rộng cần cho trang quản lý:
+- **Quản lý** `/quan-ly/*`: tổng quan, lịch PT, gói dịch vụ, quản lý chi nhánh, lịch sử, hội viên sắp hết hạn, tài khoản và nhật ký.
+- **Huấn luyện viên** `/pt/*`: lịch dạy và lịch sử cá nhân.
+- **Hội viên** `/hoi-vien/*`: xem gói, đặt/hủy lịch PT.
+- **Bán hàng** `/ban-hang/*`: tra cứu hội viên, sản phẩm/tồn kho, hóa đơn và đơn đặt trước. Route và API chỉ dành cho tài khoản quản lý; nhân viên bán hàng hiện được chọn bằng `DEMO_MA_NV` (mặc định tìm nhân viên mẫu).
 
-```powershell
-npx prisma db execute --file prisma/manual/branch-management.sql
-npx prisma db pull
-npx prisma generate
-```
+Các cổng quản lý, PT và hội viên kiểm tra phiên và vai trò tại layout/API. Những API bán hàng và chi nhánh cũng yêu cầu phiên quản lý; dữ liệu tài khoản không nhận từ trình duyệt.
 
-Script bổ sung mã chi nhánh duy nhất và trạng thái hoạt động, giữ nguyên các bản ghi hiện có. Không chạy lại `DATA.sql` trên database đã có bảng.
+## SQL Server
 
-## Chạy ứng dụng
+Chạy lần lượt các script trong database `FitLifeHub`:
+
+1. `data/DATA.sql`
+2. `data/01_bo_sung_schema.sql`
+3. `data/02_du_lieu_demo.sql`
+4. `data/03_don_dat_truoc.sql`
+5. `data/02_TaiKhoan_NhatKy.sql`
+6. `src/my-app/prisma/manual/branch-management.sql`
+
+Các script bổ sung có thể chạy lại theo ghi chú trong từng file. Không chạy `DATA.sql` trên database đã có dữ liệu. Ứng dụng dùng `mssql` cho các luồng lịch/tài khoản và Prisma 7 với `DATABASE_URL` cho chi nhánh/bán hàng. Không chạy `prisma db pull` hoặc `db push`; schema Prisma được quản lý trong repo.
+
+## Cấu hình và chạy
+
+Từ thư mục `src/my-app`, sao chép `.env.example` thành `.env` và `.env.local`, rồi điền cấu hình SQL Server và một `AUTH_SECRET` ngẫu nhiên dài tối thiểu 16 ký tự. `DATABASE_URL` cần trỏ cùng database với `DB_SERVER`/`DB_NAME`.
 
 ```powershell
 npm install
-npm run dev
-```
-
-Mở [http://localhost:3000](http://localhost:3000).
-
-## Kiểm tra
-
-```powershell
+npm run prisma:generate
 npm test
 npm run lint
 npm run build
+npm run dev
 ```
 
-## Cấu trúc chính
+Mở `http://localhost:3000`. Tài khoản demo PT/hội viên/quản lý là `pt101`, `hv1`, `quanly`, mật khẩu `Demo@12345` khi không cấu hình SQL Server. Luồng chi nhánh và bán hàng cần SQL Server và dữ liệu mẫu; tạo tài khoản quản lý ban đầu trên database bằng:
 
-- `app/`: route giao diện và API `/api/branches`.
-- `src/components/`: layout, danh sách chi nhánh, drawer và các thành phần giao diện.
-- `src/features/BranchManagementPage.tsx`: trang quản lý và điều phối tương tác.
-- `src/hooks/`: nạp dữ liệu, debounce tìm kiếm và hành vi dialog.
-- `src/services/branchService.ts`: lớp HTTP CRUD, tách khỏi giao diện.
-- `src/server/branchRepository.ts`: truy vấn SQL Server và ánh xạ dữ liệu.
-- `src/data/seedBranches.ts`, `src/types/`, `src/utils/`: dữ liệu mẫu, kiểu dữ liệu và logic dùng chung.
+```powershell
+npm run seed:accounts -- --user quanly --name "Quan tri" --sample 3
+```
+
+Mật khẩu mới được in một lần. Đặt `COOKIE_SECURE=true` khi chạy sau HTTPS.
+
+## Bảo mật
+
+Mật khẩu được băm scrypt; cookie phiên ký HMAC, HttpOnly và SameSite=Lax. Tài khoản bị khóa sau 5 lần đăng nhập sai; API kiểm tra vai trò và Origin cho yêu cầu thay đổi dữ liệu; truy vấn SQL dùng tham số. Các giới hạn còn lại gồm rate-limit theo IP, quy trình quên mật khẩu và phân quyền quản lý theo chi nhánh.

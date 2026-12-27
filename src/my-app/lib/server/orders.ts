@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { HttpError } from "./errors";
 import { createInvoice, getMe, loadInventory } from "./sales";
-import type { CreatedInvoice, OrderDetail, OrderRow, OrderStatus } from "@/lib/types";
+import type { CreatedInvoice, OrderDetail, OrderRow, OrderStatus } from "@/lib/sales-types";
 
 export const ORDER_STATUSES: OrderStatus[] = ["ChoXacNhan", "DaXacNhan", "DaHoanTat", "TuChoi"];
 const num = (v: unknown) => Number(v ?? 0);

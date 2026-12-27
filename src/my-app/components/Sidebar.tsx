@@ -2,15 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { toast } from "./Toast";
+import { toast } from "./ToastProvider";
 
 const NAV = [
-  ["/", "Trang chủ"],
-  ["/don-dat-truoc", "Đơn đặt trước"],
-  ["/hoa-don", "Hóa đơn đã lập"],
-  ["/san-pham", "Sản phẩm"],
-  ["/ton-kho", "Tồn kho chi nhánh"],
-  ["/hoi-vien", "Tra cứu hội viên"],
+  ["/ban-hang", "Trang chủ"],
+  ["/ban-hang/don-dat-truoc", "Đơn đặt trước"],
+  ["/ban-hang/hoa-don", "Hóa đơn đã lập"],
+  ["/ban-hang/san-pham", "Sản phẩm"],
+  ["/ban-hang/ton-kho", "Tồn kho chi nhánh"],
+  ["/ban-hang/hoi-vien", "Tra cứu hội viên"],
 ] as const;
 
 export function Sidebar({ hoTen, chucVu }: { hoTen: string; chucVu: string }) {
@@ -27,7 +27,7 @@ export function Sidebar({ hoTen, chucVu }: { hoTen: string; chucVu: string }) {
       </div>
       <nav className="nav">
         {NAV.map(([href, label]) => {
-          const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+          const active = href === "/ban-hang" ? pathname === href : pathname.startsWith(href);
           return (
             <Link key={href} href={href} className={active ? "active" : undefined}>
               {label}

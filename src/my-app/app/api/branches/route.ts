@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { AppError } from "../../../lib/errors";
+import { guard } from "../../../lib/auth";
+import { errorResponse } from "../../../lib/server/errors";
 import { validateBranch } from "../../../src/utils/validateBranch";
 import { branchApiError } from "../../../src/server/apiError";
 import {
@@ -7,17 +10,25 @@ import {
   listBranches,
 } from "../../../src/server/branchRepository";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    await guard(request, ["QuanLy"]);
     return NextResponse.json(await listBranches(), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
+    if (error instanceof AppError) return errorResponse(error);
     return branchApiError(error, "tải danh sách");
   }
 }
 
 export async function POST(request: Request) {
+  try {
+    await guard(request, ["QuanLy"]);
+  } catch (error) {
+    return errorResponse(error);
+  }
+
   let body: unknown;
   try {
     body = await request.json();

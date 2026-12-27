@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ORDER_LABEL, dmy, hdCode, money } from "@/lib/format";
 import { printReceipt } from "@/lib/print";
-import type { CreatedInvoice, OrderDetail } from "@/lib/types";
-import { toast } from "./Toast";
+import type { CreatedInvoice, OrderDetail } from "@/lib/sales-types";
+import { toast } from "./ToastProvider";
 
 const METHODS = ["Tiền mặt", "VNPay", "Thẻ"] as const;
 

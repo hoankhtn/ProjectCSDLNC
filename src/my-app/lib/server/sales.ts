@@ -13,7 +13,7 @@ import type {
   Me,
   Pay,
   StockStatus,
-} from "@/lib/types";
+} from "@/lib/sales-types";
 
 const POINT_VND = Number(process.env.POINT_VND || 100000);
 export const PAYMENT_METHODS = ["Tiền mặt", "VNPay", "Thẻ"];

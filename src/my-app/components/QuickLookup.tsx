@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { dmy, nf, rankClass } from "@/lib/format";
-import type { MemberInfo } from "@/lib/types";
-import { toast } from "./Toast";
+import type { MemberInfo } from "@/lib/sales-types";
+import { toast } from "./ToastProvider";
 
 export function QuickLookup() {
   const [q, setQ] = useState("");

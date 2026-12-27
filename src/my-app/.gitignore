@@ -2,6 +2,7 @@
 
 # dependencies
 /node_modules
+/generated
 /.pnp
 .pnp.*
 .yarn/*
@@ -19,7 +20,6 @@
 
 # production
 /build
-/generated/
 
 # misc
 .DS_Store
@@ -33,6 +33,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel
@@ -40,5 +41,3 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-
-/generated

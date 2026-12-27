@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { guard } from "../../../../lib/auth";
+import { errorResponse } from "../../../../lib/server/errors";
 import type { BranchStatus } from "../../../../src/types/branch";
 import { validateBranch } from "../../../../src/utils/validateBranch";
 import { branchApiError } from "../../../../src/server/apiError";
@@ -20,6 +22,11 @@ function isStatusUpdate(value: unknown): value is { status: BranchStatus } {
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
+  try {
+    await guard(request, ["QuanLy"]);
+  } catch (error) {
+    return errorResponse(error);
+  }
   const { code } = await context.params;
   let body: unknown;
   try {
@@ -56,6 +63,11 @@ export async function PATCH(request: Request, context: RouteContext) {
 }
 
 export async function DELETE(_request: Request, context: RouteContext) {
+  try {
+    await guard(_request, ["QuanLy"]);
+  } catch (error) {
+    return errorResponse(error);
+  }
   const { code } = await context.params;
   try {
     await deleteBranch(code);

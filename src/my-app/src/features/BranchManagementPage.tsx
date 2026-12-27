@@ -8,8 +8,6 @@ import { BranchTable } from "../components/branch/BranchTable";
 import { BranchToolbar } from "../components/branch/BranchToolbar";
 import { ConfirmDeleteModal } from "../components/branch/ConfirmDeleteModal";
 import { StatCards } from "../components/branch/StatCards";
-import { Header } from "../components/layout/Header";
-import { Sidebar } from "../components/layout/Sidebar";
 import { Toast } from "../components/ui/Toast";
 import { useBranches } from "../hooks/useBranches";
 import { useDebounce } from "../hooks/useDebounce";
@@ -91,15 +89,12 @@ export default function BranchManagementPage() {
   };
 
   return (
-    <div className="app-shell">
-      <Header />
-      <div className="workspace">
-        <Sidebar onAdd={openCreate} />
-        <main className="main-content" id="branches">
-          <div className="page-content">
+    <>
+      <section className="branch-page" id="branches">
+        <div className="page-content">
             <section className="hero-banner">
               <div className="hero-text">
-                <span className="eyebrow"><Sparkles size={14} />FITLIFE HUB · QUẢN TRỊ</span>
+                <span className="branch-eyebrow"><Sparkles size={14} />FITLIFE HUB · QUẢN TRỊ</span>
                 <h1>Quản lý chi nhánh</h1>
                 <p>Quản lý địa điểm, giờ hoạt động và dịch vụ của các cơ sở FitLife Hub.</p>
               </div>
@@ -124,9 +119,8 @@ export default function BranchManagementPage() {
                 <div className="table-summary">Đang hiển thị <strong>{filteredBranches.length}</strong> trên <strong>{branches.length}</strong> chi nhánh</div>
               )}
             </section>
-          </div>
-        </main>
-      </div>
+        </div>
+      </section>
 
       {selectedBranch && !deleteTarget && (
         <BranchDrawer branch={selectedBranch} onClose={() => setSelectedCode(null)} onEdit={() => setFormMode("edit")} onStatusChange={saveStatus} />
@@ -144,6 +138,6 @@ export default function BranchManagementPage() {
       )}
       {deleteTarget && <ConfirmDeleteModal branch={deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={() => void confirmDelete()} />}
       {toastMessage && <Toast message={toastMessage.text} type={toastMessage.type} onClose={dismissToast} />}
-    </div>
+    </>
   );
 }

@@ -1,15 +1,21 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { ToastHost, ToastProvider } from "@/components/ToastProvider";
 
 export const metadata: Metadata = {
-  title: "Quản lý chi nhánh | FitLife Hub",
-  description: "Quản lý địa điểm, giờ hoạt động và dịch vụ của các cơ sở FitLife Hub.",
+  title: "FitLife Hub",
+  description: "Hệ thống quản lý PT, gói tập và hội viên FitLife Hub.",
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="vi">
-      <body>{children}</body>
+    <html lang="vi" className="h-full">
+      <body className="min-h-full">
+        <ToastProvider>
+          {children}
+          <ToastHost />
+        </ToastProvider>
+      </body>
     </html>
   );
 }
