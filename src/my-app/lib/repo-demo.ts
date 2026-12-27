@@ -4,7 +4,7 @@ import type { Repo, LichSuFilter } from "./repo";
 import { AppError, fromSql } from "./errors";
 import { DICH_VU_YEU_CAU, GOI_TRANG_THAI, addDays, overlaps, toMinutes, todayLocal } from "./util";
 import { hashPassword } from "./password";
-import type { ChiNhanh, DichVuChiNhanh, GoiCuaToi, GoiDichVu, GoiInput, HoiVien, KhungGio, LichHen, NhanVienTaiKhoan, NhatKy, PT, SapHetHanRow, StaffRole, TaiKhoanDangNhap } from "./types";
+import type { ChiNhanh, DichVuChiNhanh, GoiCuaToi, GoiDichVu, GoiInput, HoiVien, KhungGio, LichHen, NhatKy, PT, SapHetHanRow, TaiKhoanDangNhap } from "./types";
 
 export const DEMO_PASSWORD = "Demo@12345";
 
@@ -14,8 +14,8 @@ type LH = { maLH: number; maPT: number; maHV: number; maCN: number; ngay: string
 type NV = { maPT: number; hoTen: string; sdt: string; maCN: number };
 type Store = {
   cn: ChiNhanh[]; dv: { maDV: number; tenDV: string; loaiDV: string }[]; cnDv: Set<string>;
-  goi: Goi[]; hv: (HoiVien & { hang: string })[]; hvGoi: HVGoi[]; pt: NV[]; staff: NhanVienTaiKhoan[]; lh: LH[]; ban: { maCN: number; maGoi: number; dangHL: boolean }[];
-  seq: { lh: number; goi: number; tk: number; nk: number; hv: number };
+  goi: Goi[]; hv: (HoiVien & { hang: string })[]; hvGoi: HVGoi[]; pt: NV[]; lh: LH[]; ban: { maCN: number; maGoi: number; dangHL: boolean }[];
+  seq: { lh: number; goi: number; tk: number; nk: number };
   tk: TaiKhoanDangNhap[] | null;
   nk: NhatKy[];
 };
@@ -60,11 +60,6 @@ function seed(): Store {
     tenHang: hangs[i % 5], hang: hangs[i % 5],
   }));
   const pt: NV[] = Array.from({ length: 12 }, (_, i) => ({ maPT: 101 + i, hoTen: "PT " + nm(i + 3), sdt: `09${String(20000000 + i * 4231).slice(0, 8)}`, maCN: (i % 4) + 1 }));
-  const staff: NhanVienTaiKhoan[] = [
-    ...pt.map((p) => ({ maNV: p.maPT, hoTen: p.hoTen, vaiTro: "PT" as const, maCN: p.maCN })),
-    { maNV: 201, hoTen: "Lê tân mẫu", vaiTro: "LeTan", maCN: 1 },
-    { maNV: 202, hoTen: "Nhân viên bán hàng mẫu", vaiTro: "NVBH", maCN: 1 },
-  ];
   const hvGoi: HVGoi[] = [];
   const ban: Store["ban"] = [];
   hv.forEach((h, i) => {
@@ -91,7 +86,7 @@ function seed(): Store {
     const h0 = 6 + ((i * 3) % 12);
     lh.push({ maLH: id++, maPT: p.maPT, maHV: (i * 5) % 48 + 1, maCN: p.maCN, ngay: day, gioBatDau: `${String(h0).padStart(2, "0")}:00`, gioKetThuc: `${String(h0 + 1).padStart(2, "0")}:00`, trangThai: past ? (i % 7 === 0 ? "DaHuy" : "DaHoanThanh") : "DaDat" });
   }
-  return { cn, dv, cnDv, goi, hv, hvGoi, pt, staff, lh, ban, seq: { lh: id, goi: goi.length + 1, tk: 1, nk: 1, hv: hv.length + 1 }, tk: null, nk: [] };
+  return { cn, dv, cnDv, goi, hv, hvGoi, pt, lh, ban, seq: { lh: id, goi: goi.length + 1, tk: 1, nk: 1 }, tk: null, nk: [] };
 }
 
 const db = (): Store => (g.__fitlifeDemo ??= seed());
@@ -120,11 +115,9 @@ async function accounts(): Promise<TaiKhoanDangNhap[]> {
       maTK: m.seq.tk++, tenDangNhap, vaiTro, hoTen, maNV, maHV, trangThai: "HoatDong", dangNhapCuoi: null, ngayTao: todayLocal(), matKhauHash: h, soLanSai: 0, dangKhoa: false,
     });
     m.tk = [
-      mk("quanly@QLCN", "QuanLy", "Quản trị hệ thống", null, null),
-      mk("pt101@HLV", "PT", m.pt[0].hoTen, 101, null), mk("pt102@HLV", "PT", m.pt[1].hoTen, 102, null),
-      mk("hv1@HV", "HoiVien", m.hv[0].hoTen, null, 1), mk("hv2@HV", "HoiVien", m.hv[1].hoTen, null, 2),
-      mk("letan201@LT", "LeTan", "Lê tân mẫu", 201, null),
-      mk("nvbh202@NVBH", "NVBH", "Nhân viên bán hàng mẫu", 202, null),
+      mk("quanly", "QuanLy", "Quản trị hệ thống", null, null),
+      mk("pt101", "PT", m.pt[0].hoTen, 101, null), mk("pt102", "PT", m.pt[1].hoTen, 102, null),
+      mk("hv1", "HoiVien", m.hv[0].hoTen, null, 1), mk("hv2", "HoiVien", m.hv[1].hoTen, null, 2),
     ];
   }
   return m.tk;
@@ -145,13 +138,6 @@ export const demoRepo: Repo = {
     if (!m.cn.some((c) => c.maCN === maCN) || !m.dv.some((d) => d.maDV === maDV)) throw new AppError("Chi nhánh hoặc dịch vụ không tồn tại.", "notfound");
     if (bat) m.cnDv.add(`${maCN}:${maDV}`); else m.cnDv.delete(`${maCN}:${maDV}`);
   },
-  async nhanVienTheoMa(maNV) {
-    return db().staff.find((x) => x.maNV === maNV) ?? null;
-  },
-  async timNhanVien(vaiTro: StaffRole, q) {
-    const k = q ? ci(q) : "";
-    return db().staff.filter((x) => x.vaiTro === vaiTro && (!k || ci(x.hoTen).includes(k) || String(x.maNV) === q)).slice(0, 20);
-  },
   async timHoiVien(q) {
     const k = ci(q);
     return db().hv.filter((h) => String(h.maHV) === q || ci(h.hoTen).includes(k) || (h.sdt ?? "").includes(q)).slice(0, 10)
@@ -167,11 +153,11 @@ export const demoRepo: Repo = {
     return db().pt.filter((p) => (!maCN || p.maCN === maCN) && (!k || ci(p.hoTen).includes(k) || String(p.maPT) === q))
       .map(({ maPT, hoTen, sdt }) => ({ maPT, hoTen, sdt }));
   },
-  async lichTrongNgay(maPT, maHV, ngay, maCN) {
+  async lichTrongNgay(maPT, maHV, ngay) {
     const m = db();
     return {
-      pt: m.lh.filter((l) => l.maPT === maPT && (!maCN || l.maCN === maCN) && l.ngay === ngay && busy(l)).sort((a, b) => a.gioBatDau.localeCompare(b.gioBatDau)).map((l) => toSlot(m, l)),
-      hoiVien: maHV ? m.lh.filter((l) => l.maHV === maHV && (!maCN || l.maCN === maCN) && l.ngay === ngay && busy(l)).sort((a, b) => a.gioBatDau.localeCompare(b.gioBatDau)).map((l) => toSlot(m, l)) : [],
+      pt: m.lh.filter((l) => l.maPT === maPT && l.ngay === ngay && busy(l)).sort((a, b) => a.gioBatDau.localeCompare(b.gioBatDau)).map((l) => toSlot(m, l)),
+      hoiVien: maHV ? m.lh.filter((l) => l.maHV === maHV && l.ngay === ngay && busy(l)).sort((a, b) => a.gioBatDau.localeCompare(b.gioBatDau)).map((l) => toSlot(m, l)) : [],
     };
   },
   async datLich(i) {
@@ -189,7 +175,7 @@ export const demoRepo: Repo = {
   },
   async lichSu(f: LichSuFilter) {
     const m = db();
-    const all = m.lh.filter((l) => (!f.maHV || l.maHV === f.maHV) && (!f.maPT || l.maPT === f.maPT) && (!f.maCN || l.maCN === f.maCN) && (!f.trangThai || l.trangThai === f.trangThai)
+    const all = m.lh.filter((l) => (!f.maHV || l.maHV === f.maHV) && (!f.maPT || l.maPT === f.maPT) && (!f.trangThai || l.trangThai === f.trangThai)
       && (!f.tu || l.ngay >= f.tu) && (!f.den || l.ngay <= f.den))
       .sort((a, b) => (b.ngay + b.gioBatDau).localeCompare(a.ngay + a.gioBatDau) || b.maLH - a.maLH);
     const c = (t: string) => all.filter((l) => l.trangThai === t).length;
@@ -198,8 +184,8 @@ export const demoRepo: Repo = {
       total: all.length, page: f.page, pageSize: f.pageSize, tong: { daDat: c("DaDat"), daHoanThanh: c("DaHoanThanh"), daHuy: c("DaHuy") },
     };
   },
-  async huyLich(maLH, maHV, maCN) {
-    const l = db().lh.find((x) => x.maLH === maLH && (!maHV || x.maHV === maHV) && (!maCN || x.maCN === maCN));
+  async huyLich(maLH, maHV) {
+    const l = db().lh.find((x) => x.maLH === maLH && (!maHV || x.maHV === maHV));
     if (!l) throw new AppError("Không tìm thấy lịch hẹn.", "notfound");
     if (l.trangThai !== "DaDat") throw new AppError("Chỉ có thể hủy lịch ở trạng thái “Đã đặt”.", "rule");
     if (startMs(l) <= Date.now()) throw new AppError("Lịch hẹn đã đến giờ hoặc đã qua, không thể hủy.", "rule");
@@ -285,36 +271,21 @@ export const demoRepo: Repo = {
     const m = db();
     const list = await accounts();
     let hoTen = i.hoTen ?? "";
-    if (i.vaiTro === "PT" || i.vaiTro === "LeTan" || i.vaiTro === "NVBH") {
-      const employee = m.staff.find((x) => x.maNV === i.maNV && x.vaiTro === i.vaiTro);
-      if (!employee) throw new AppError("Không tìm thấy nhân viên phù hợp với vai trò này.", "notfound");
-      hoTen = employee.hoTen;
+    if (i.vaiTro === "PT") {
+      const p = m.pt.find((x) => x.maPT === i.maNV);
+      if (!p) throw new AppError("Không tìm thấy PT với mã này.", "notfound");
+      hoTen = p.hoTen;
     } else if (i.vaiTro === "HoiVien") {
       const h = m.hv.find((x) => x.maHV === i.maHV);
       if (!h) throw new AppError("Không tìm thấy hội viên với mã này.", "notfound");
       hoTen = h.hoTen;
     }
     if (!hoTen) throw new AppError("Thiếu họ tên cho tài khoản quản lý.");
-    if (list.some((a) => a.tenDangNhap === i.tenDangNhap || (i.maNV !== undefined && a.maNV === i.maNV) || (i.vaiTro === "HoiVien" && a.maHV === i.maHV)))
+    if (list.some((a) => a.tenDangNhap === i.tenDangNhap || (i.vaiTro === "PT" && a.maNV === i.maNV) || (i.vaiTro === "HoiVien" && a.maHV === i.maHV)))
       throw new AppError("Tên đăng nhập đã tồn tại hoặc người này đã có tài khoản.");
     const maTK = m.seq.tk++;
-    list.push({ maTK, tenDangNhap: i.tenDangNhap, vaiTro: i.vaiTro, hoTen, maNV: i.maNV ?? null, maHV: i.vaiTro === "HoiVien" ? i.maHV ?? null : null, trangThai: "HoatDong", dangNhapCuoi: null, ngayTao: todayLocal(), matKhauHash: i.hash, soLanSai: 0, dangKhoa: false });
+    list.push({ maTK, tenDangNhap: i.tenDangNhap, vaiTro: i.vaiTro, hoTen, maNV: i.vaiTro === "PT" ? i.maNV ?? null : null, maHV: i.vaiTro === "HoiVien" ? i.maHV ?? null : null, trangThai: "HoatDong", dangNhapCuoi: null, ngayTao: todayLocal(), matKhauHash: i.hash, soLanSai: 0, dangKhoa: false });
     return { maTK, hoTen };
-  },
-  async dangKyHoiVien(i) {
-    const m = db();
-    const list = await accounts();
-    if (m.hv.some((h) => h.sdt === i.sdt)) throw new AppError("Số điện thoại đã được đăng ký.");
-    if (i.email && m.hv.some((h) => h.email?.toLowerCase() === i.email?.toLowerCase())) throw new AppError("Email đã được đăng ký.");
-    if (list.some((a) => a.tenDangNhap.toLowerCase() === i.tenDangNhap.toLowerCase())) throw new AppError("Tên đăng nhập đã tồn tại.");
-    const maHV = m.seq.hv++;
-    const maTK = m.seq.tk++;
-    m.hv.push({ maHV, hoTen: i.hoTen, sdt: i.sdt, email: i.email, tenHang: null, hang: "" });
-    list.push({
-      maTK, tenDangNhap: i.tenDangNhap, vaiTro: "HoiVien", hoTen: i.hoTen, maNV: null, maHV,
-      trangThai: "HoatDong", dangNhapCuoi: null, ngayTao: todayLocal(), matKhauHash: i.hash, soLanSai: 0, dangKhoa: false,
-    });
-    return { maTK, maHV, hoTen: i.hoTen };
   },
   async capNhatMatKhau(maTK, hash) {
     const a = (await accounts()).find((x) => x.maTK === maTK);

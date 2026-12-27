@@ -1,6 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
 import { strip } from "@/lib/format";
 import { HttpError } from "./errors";
 import type {
@@ -48,23 +47,13 @@ export async function serverToday() {
 }
 
 /* ---------- nhân viên đăng nhập (bản mô phỏng: cố định 1 nhân viên) ---------- */
-const meCache = new Map<string, Me>();
+let meCache: Me | null = null;
 
 export async function getMe(): Promise<Me> {
-  const session = await getSession();
-  const rawConfiguredMaNV = process.env.DEMO_MA_NV;
-  const configuredMaNV = rawConfiguredMaNV ? Number(rawConfiguredMaNV) : null;
-  if (configuredMaNV !== null && (!Number.isSafeInteger(configuredMaNV) || configuredMaNV <= 0)) {
-    throw new HttpError(500, "DEMO_MA_NV phải là mã nhân viên nguyên dương.");
-  }
-  const maNV = session?.role === "NVBH" ? session.nv : configuredMaNV;
-  if (session?.role === "NVBH" && !maNV) throw new HttpError(403, "Tài khoản bán hàng chưa được liên kết với nhân viên.");
-  const cacheKey = `${session?.role === "NVBH" ? "NVBH" : "DEMO"}:${maNV ?? 0}`;
-  const cached = meCache.get(cacheKey);
-  if (cached) return cached;
+  if (meCache) return meCache;
   const include = { ChiNhanh: true };
-  const nv = maNV
-    ? await prisma.nhanVien.findUnique({ where: { MaNV: maNV }, include })
+  const nv = process.env.DEMO_MA_NV
+    ? await prisma.nhanVien.findUnique({ where: { MaNV: Number(process.env.DEMO_MA_NV) }, include })
     : await prisma.nhanVien.findFirst({ where: { HoTen: "Trần Minh Anh" }, include });
   if (!nv) {
     throw new HttpError(
@@ -72,10 +61,7 @@ export async function getMe(): Promise<Me> {
       "Không tìm thấy nhân viên đăng nhập. Hãy chạy data/02_du_lieu_demo.sql hoặc đặt DEMO_MA_NV trong .env"
     );
   }
-  if (session?.role === "NVBH" && !strip(nv.ChucVu).startsWith("nhan vien ban hang")) {
-    throw new HttpError(403, "Tài khoản NVBH phải được liên kết với nhân viên bán hàng.");
-  }
-  const me = {
+  meCache = {
     maNV: nv.MaNV,
     hoTen: nv.HoTen,
     chucVu: roleLabel(nv.ChucVu),
@@ -83,8 +69,7 @@ export async function getMe(): Promise<Me> {
     chiNhanh: { ma: nv.MaCN, ten: nv.ChiNhanh.TenCN, label: `${nv.ChiNhanh.TenCN} (CN${pad2(nv.MaCN)})` },
     pointVnd: POINT_VND,
   };
-  meCache.set(cacheKey, me);
-  return me;
+  return meCache;
 }
 
 /* ---------- tồn kho / sản phẩm của chi nhánh ---------- */

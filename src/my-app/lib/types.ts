@@ -134,15 +134,7 @@ export type TongQuan = {
   sapHetHan7Ngay: number;
 };
 
-export type Role = "QuanLy" | "PT" | "HoiVien" | "LeTan" | "NVBH";
-export type StaffRole = "PT" | "LeTan" | "NVBH";
-
-export type NhanVienTaiKhoan = {
-  maNV: number;
-  hoTen: string;
-  vaiTro: StaffRole;
-  maCN: number;
-};
+export type Role = "QuanLy" | "PT" | "HoiVien";
 
 export type Me = { maTK: number; tenDangNhap: string; vaiTro: Role; hoTen: string; maNV: number | null; maHV: number | null };
 

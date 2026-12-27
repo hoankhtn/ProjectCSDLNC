@@ -7,7 +7,7 @@ import { Alert, Empty, Label, Modal, Pager, StatusBadge } from "./ui";
 import { useToast } from "./ToastProvider";
 
 /** Lich su buoi tap cua CHINH nguoi dang dang nhap (server tu lay danh tinh tu phien, khong nhan tu client). */
-export default function HistoryList({ who, canCancel, memberId }: { who: "hoiVien" | "pt" | "leTan"; canCancel: boolean; memberId?: string }) {
+export default function HistoryList({ who, canCancel }: { who: "hoiVien" | "pt"; canCancel: boolean }) {
   const toast = useToast();
   const [tt, setTt] = useState("");
   const [tu, setTu] = useState("");
@@ -18,7 +18,6 @@ export default function HistoryList({ who, canCancel, memberId }: { who: "hoiVie
   const [err, setErr] = useState<string | null>(null);
 
   const qs = new URLSearchParams({ page: String(page) });
-  if (who === "leTan" && memberId) qs.set("maHV", memberId);
   if (tt) qs.set("trangThai", tt);
   if (tu) qs.set("tu", tu);
   if (den) qs.set("den", den);

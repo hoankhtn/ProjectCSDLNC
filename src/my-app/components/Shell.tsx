@@ -4,7 +4,6 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useApi } from "@/lib/client";
 import UserBox from "./UserBox";
-import type { Role } from "@/lib/types";
 
 const I = (d: string) => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -61,7 +60,7 @@ function Brand({ sub }: { sub: string }) {
 }
 
 export default function StaffShell({ portal, user, children }: {
-  portal: "quanly" | "pt"; user: { hoTen: string; tenDangNhap: string; vaiTro: Role }; children: React.ReactNode;
+  portal: "quanly" | "pt"; user: { hoTen: string; tenDangNhap: string; vaiTro: "QuanLy" | "PT" }; children: React.ReactNode;
 }) {
   const cfg = PORTALS[portal];
   const path = usePathname();
@@ -70,20 +69,14 @@ export default function StaffShell({ portal, user, children }: {
   const { data: sys } = useApi<{ mode: "demo" | "sqlserver" }>("/api/he-thong");
 
   const nav = (
-    <nav className="staff-nav mt-8 flex flex-col gap-1" aria-label="Chức năng">
+    <nav className="mt-8 flex flex-col gap-1" aria-label="Chức năng">
       {cfg.items.map((n) => {
         const active = n.href === cfg.items[0].href ? path === n.href : path.startsWith(n.href);
         return (
-          <Link
-            key={n.href}
-            href={n.href}
-            aria-current={active ? "page" : undefined}
+          <Link key={n.href} href={n.href} aria-current={active ? "page" : undefined}
             className={`flex items-center gap-3 rounded-md border-l-[3px] px-3 py-2.5 text-sm font-medium transition-colors ${
-              active
-                ? "border-gold-bright bg-white/10"
-                : "border-transparent"
-            }`}
-          >
+              active ? "border-gold-bright bg-white/10 text-gold-bright" : "border-transparent text-white/75 hover:bg-white/5 hover:text-white"
+            }`}>
             {ICON[n.icon]}{n.label}
           </Link>
         );

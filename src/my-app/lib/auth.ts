@@ -59,13 +59,7 @@ export async function endSession() {
   (await cookies()).delete(COOKIE);
 }
 
-export const HOME: Record<Role, string> = {
-  QuanLy: "/quan-ly",
-  PT: "/pt",
-  HoiVien: "/hoi-vien",
-  LeTan: "/le-tan",
-  NVBH: "/ban-hang",
-};
+export const HOME: Record<Role, string> = { QuanLy: "/quan-ly", PT: "/pt", HoiVien: "/hoi-vien" };
 
 /** Dung o dau MOI route handler: bat buoc dang nhap, dung vai tro, va chan yeu cau gia mach (CSRF). */
 export async function guard(req: Request, roles: Role[]): Promise<Session> {
@@ -88,10 +82,10 @@ export async function stillActive(s: Session): Promise<boolean> {
 }
 
 /** Dung trong layout cua tung cong: sai vai tro thi chuyen ve cong dung vai tro, chua dang nhap thi ve trang dang nhap. */
-export async function requirePage(role: Role | Role[]): Promise<Session> {
+export async function requirePage(role: Role): Promise<Session> {
   const s = await getSession();
   if (!s || !(await stillActive(s))) redirect("/dang-nhap");
-  if (!(Array.isArray(role) ? role : [role]).includes(s.role)) redirect(HOME[s.role]);
+  if (s.role !== role) redirect(HOME[s.role]);
   return s;
 }
 

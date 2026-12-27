@@ -10,8 +10,6 @@ const hash = (pw) => {
   return `scrypt$16384$8$1$${salt.toString("base64")}$${scryptSync(pw, salt, 32, { N: 16384, r: 8, p: 1 }).toString("base64")}`;
 };
 const gen = () => { const a = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; return [...randomBytes(10)].map((x) => a[x % a.length]).join("") + "7"; };
-const suffix = { QuanLy: "QLCN", PT: "HLV", HoiVien: "HV", LeTan: "LT", NVBH: "NVBH" };
-const username = (base, vaiTro) => `${String(base).split("@")[0].toLowerCase()}@${suffix[vaiTro]}`;
 
 const cfg = process.env.DB_CONNECTION_STRING || {
   server: process.env.DB_SERVER, port: Number(process.env.DB_PORT ?? 1433), user: process.env.DB_USER, password: process.env.DB_PASSWORD,
@@ -23,11 +21,10 @@ const pool = await new sql.ConnectionPool(cfg).connect();
 const out = [];
 async function add(ten, vaiTro, hoTen, maNV, maHV, pw) {
   const mk = pw ?? gen();
-  const login = username(ten, vaiTro);
   try {
-    await pool.request().input("t", login).input("h", hash(mk)).input("v", vaiTro).input("n", sql.NVarChar(100), hoTen).input("nv", sql.Int, maNV).input("hv", sql.Int, maHV)
+    await pool.request().input("t", ten).input("h", hash(mk)).input("v", vaiTro).input("n", sql.NVarChar(100), hoTen).input("nv", sql.Int, maNV).input("hv", sql.Int, maHV)
       .query("INSERT dbo.TAI_KHOAN(TenDangNhap, MatKhauHash, VaiTro, HoTen, MaNV, MaHV) VALUES (@t,@h,@v,@n,@nv,@hv)");
-    out.push([login, vaiTro, mk]);
+    out.push([ten, vaiTro, mk]);
   } catch (e) { console.warn(`Bo qua ${ten}: ${e.message.includes("UX_TK_") ? "da ton tai" : e.message}`); }
 }
 

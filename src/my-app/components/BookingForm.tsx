@@ -9,13 +9,13 @@ import { useToast } from "@/components/ToastProvider";
 
 const DURATIONS = [30, 45, 60, 90];
 
-export default function BookingForm({ fixedMember, initialMember, historyHref }: { fixedMember?: HoiVien; initialMember?: HoiVien; historyHref: (maHV: number) => string }) {
+export default function BookingForm({ fixedMember, historyHref }: { fixedMember?: HoiVien; historyHref: (maHV: number) => string }) {
   const toast = useToast();
   const { data: branches } = useApi<ChiNhanh[]>("/api/chi-nhanh");
   const [maCN, setMaCN] = useState<number | null>(null);
   const selectedMaCN = maCN ?? branches?.[0]?.maCN ?? null;
   const [ngay, setNgay] = useState(todayLocal());
-  const [pickedHv, setHv] = useState<HoiVien | null>(initialMember ?? null);
+  const [pickedHv, setHv] = useState<HoiVien | null>(null);
   const hv = fixedMember ?? pickedHv;
   const [pt, setPt] = useState<PT | null>(null);
   const [start, setStart] = useState("08:00");

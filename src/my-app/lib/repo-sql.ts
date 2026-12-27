@@ -1,10 +1,10 @@
-import { query, money, getPool, sql } from "./db";
+import { query, money } from "./db";
 import type { Repo, LichSuFilter } from "./repo";
 import { AppError, fromSql } from "./errors";
 import { DICH_VU_YEU_CAU, GOI_TRANG_THAI } from "./util";
 import type {
   ChiNhanh, DichVuChiNhanh, GoiDichVu, GoiPTHoiVien, HoiVien, KhungGio, LichHen,
-  NhanVienTaiKhoan, PT, SapHetHanRow, StaffRole, TongQuan, TaiKhoan, TaiKhoanDangNhap, NhatKy, GoiCuaToi,
+  PT, SapHetHanRow, TongQuan, TaiKhoan, TaiKhoanDangNhap, NhatKy, GoiCuaToi,
 } from "./types";
 
 const TK_SELECT = `SELECT MaTK AS maTK, TenDangNhap AS tenDangNhap, VaiTro AS vaiTro, HoTen AS hoTen, MaNV AS maNV, MaHV AS maHV,
@@ -71,44 +71,6 @@ export const sqlRepo: Repo = {
       }
     }),
 
-  nhanVienTheoMa: (maNV) =>
-    wrap(async () => {
-      const r = await query<NhanVienTaiKhoan>(
-        `SELECT TOP (1) nv.MaNV AS maNV, nv.HoTen AS hoTen, nv.MaCN AS maCN,
-                CASE
-                  WHEN nv.ChucVu LIKE N'PT%' THEN 'PT'
-                  WHEN nv.ChucVu LIKE N'%Le tan%' OR nv.ChucVu LIKE N'%Lễ tân%' THEN 'LeTan'
-                  WHEN nv.ChucVu LIKE N'%Nhan vien ban hang%' OR nv.ChucVu LIKE N'%Nhân viên bán hàng%' THEN 'NVBH'
-                END AS vaiTro
-         FROM dbo.NHAN_VIEN nv
-         WHERE nv.MaNV = @id AND nv.TrangThai = N'Dang lam'
-           AND (nv.ChucVu LIKE N'PT%' OR nv.ChucVu LIKE N'%Le tan%' OR nv.ChucVu LIKE N'%Lễ tân%'
-                OR nv.ChucVu LIKE N'%Nhan vien ban hang%' OR nv.ChucVu LIKE N'%Nhân viên bán hàng%')`,
-        { id: maNV },
-      );
-      return r.recordset[0] ?? null;
-    }),
-
-  timNhanVien: (vaiTro: StaffRole, q) =>
-    wrap(async () => {
-      const patterns = {
-        PT: "PT%",
-        LeTan: "%le tan%",
-        NVBH: "%nhan vien ban hang%",
-      } satisfies Record<StaffRole, string>;
-      const r = await query<NhanVienTaiKhoan>(
-        `SELECT TOP (20) nv.MaNV AS maNV, nv.HoTen AS hoTen, nv.MaCN AS maCN, @role AS vaiTro
-         FROM dbo.NHAN_VIEN nv
-         WHERE nv.TrangThai = N'Dang lam'
-           AND (LOWER(nv.ChucVu) LIKE @job OR (@role = 'LeTan' AND nv.ChucVu LIKE N'%Lễ tân%')
-                OR (@role = 'NVBH' AND nv.ChucVu LIKE N'%Nhân viên bán hàng%'))
-           AND (@like IS NULL OR nv.HoTen LIKE @like OR nv.MaNV = @id)
-         ORDER BY nv.MaNV`,
-        { role: vaiTro, job: patterns[vaiTro].toLowerCase(), like: q ? like(q) : null, id: q && /^\d+$/.test(q) ? Number(q) : null },
-      );
-      return r.recordset;
-    }),
-
   timHoiVien: (q) =>
     wrap(async () => {
       const id = /^\d+$/.test(q) ? Number(q) : null;
@@ -171,7 +133,7 @@ export const sqlRepo: Repo = {
       return r.recordset;
     }),
 
-  lichTrongNgay: (maPT, maHV, ngay, maCN) =>
+  lichTrongNgay: (maPT, maHV, ngay) =>
     wrap(async () => {
       const base = `
         SELECT lh.MaLH AS maLH, lh.MaPT AS maPT, lh.MaHV AS maHV, hv.HoTen AS tenHV, pt.HoTen AS tenPT,
@@ -180,11 +142,10 @@ export const sqlRepo: Repo = {
         FROM dbo.LICH_HEN_PT lh
         JOIN dbo.HOI_VIEN hv ON hv.MaHV = lh.MaHV
         JOIN dbo.NHAN_VIEN pt ON pt.MaNV = lh.MaPT
-        WHERE lh.NgayGio = ${D("@ngay")} AND lh.TrangThai IN (N'DaDat', N'DaHoanThanh')
-          AND (@cn IS NULL OR lh.MaCN = @cn)`;
-      const a = await query<KhungGio>(base + ` AND lh.MaPT = @pt ORDER BY lh.GioBatDau`, { ngay, pt: maPT, cn: maCN ?? null });
+        WHERE lh.NgayGio = ${D("@ngay")} AND lh.TrangThai IN (N'DaDat', N'DaHoanThanh')`;
+      const a = await query<KhungGio>(base + ` AND lh.MaPT = @pt ORDER BY lh.GioBatDau`, { ngay, pt: maPT });
       const b = maHV
-        ? await query<KhungGio>(base + ` AND lh.MaHV = @hv ORDER BY lh.GioBatDau`, { ngay, hv: maHV, cn: maCN ?? null })
+        ? await query<KhungGio>(base + ` AND lh.MaHV = @hv ORDER BY lh.GioBatDau`, { ngay, hv: maHV })
         : { recordset: [] as KhungGio[] };
       return { pt: a.recordset, hoiVien: b.recordset };
     }),
@@ -211,7 +172,6 @@ export const sqlRepo: Repo = {
       const p: Record<string, string | number | null> = {};
       if (f.maHV) { where.push("lh.MaHV = @hv"); p.hv = f.maHV; }
       if (f.maPT) { where.push("lh.MaPT = @pt"); p.pt = f.maPT; }
-      if (f.maCN) { where.push("lh.MaCN = @cn"); p.cn = f.maCN; }
       if (f.trangThai) { where.push("lh.TrangThai = @tt"); p.tt = f.trangThai; }
       if (f.tu) { where.push(`lh.NgayGio >= ${D("@tu")}`); p.tu = f.tu; }
       if (f.den) { where.push(`lh.NgayGio <= ${D("@den")}`); p.den = f.den; }
@@ -252,7 +212,7 @@ export const sqlRepo: Repo = {
       };
     }),
 
-  huyLich: (maLH, maHV, maCN) =>
+  huyLich: (maLH, maHV) =>
     wrap(async () => {
       // OUTPUT ... INTO bat buoc vi bang co trigger.
       const r = await query<{ n: number }>(
@@ -261,14 +221,14 @@ export const sqlRepo: Repo = {
          OUTPUT inserted.MaLH INTO @t
          FROM dbo.LICH_HEN_PT lh
          WHERE lh.MaLH = @id AND lh.TrangThai = N'DaDat' AND ${START_AT("lh")} > SYSDATETIME()
-           AND (@hv IS NULL OR lh.MaHV = @hv) AND (@cn IS NULL OR lh.MaCN = @cn);
+           AND (@hv IS NULL OR lh.MaHV = @hv);
          SELECT COUNT(*) AS n FROM @t;`,
-        { id: maLH, hv: maHV ?? null, cn: maCN ?? null },
+        { id: maLH, hv: maHV ?? null },
       );
       if (r.recordset[0].n > 0) return;
       const cur = await query<{ TrangThai: string }>(
-        `SELECT TrangThai FROM dbo.LICH_HEN_PT WHERE MaLH = @id AND (@hv IS NULL OR MaHV = @hv) AND (@cn IS NULL OR MaCN = @cn)`,
-        { id: maLH, hv: maHV ?? null, cn: maCN ?? null },
+        `SELECT TrangThai FROM dbo.LICH_HEN_PT WHERE MaLH = @id AND (@hv IS NULL OR MaHV = @hv)`,
+        { id: maLH, hv: maHV ?? null },
       );
       if (!cur.recordset.length) throw new AppError("Không tìm thấy lịch hẹn.", "notfound");
       if (cur.recordset[0].TrangThai !== "DaDat")
@@ -450,10 +410,10 @@ export const sqlRepo: Repo = {
   taoTaiKhoan: (i) =>
     wrap(async () => {
       let hoTen = i.hoTen ?? "";
-      if (i.vaiTro === "PT" || i.vaiTro === "LeTan" || i.vaiTro === "NVBH") {
-        const employee = await sqlRepo.nhanVienTheoMa(i.maNV ?? 0);
-        if (!employee || employee.vaiTro !== i.vaiTro) throw new AppError("Không tìm thấy nhân viên phù hợp với vai trò này.", "notfound");
-        hoTen = employee.hoTen;
+      if (i.vaiTro === "PT") {
+        const r = await query<{ HoTen: string }>(`SELECT HoTen FROM dbo.NHAN_VIEN WHERE MaNV = @id AND ChucVu LIKE N'PT%'`, { id: i.maNV ?? 0 });
+        if (!r.recordset.length) throw new AppError("Không tìm thấy PT với mã này.", "notfound");
+        hoTen = r.recordset[0].HoTen;
       } else if (i.vaiTro === "HoiVien") {
         const r = await query<{ HoTen: string }>(`SELECT HoTen FROM dbo.HOI_VIEN WHERE MaHV = @id`, { id: i.maHV ?? 0 });
         if (!r.recordset.length) throw new AppError("Không tìm thấy hội viên với mã này.", "notfound");
@@ -464,60 +424,11 @@ export const sqlRepo: Repo = {
         const r = await query<{ id: number }>(
           `INSERT dbo.TAI_KHOAN(TenDangNhap, MatKhauHash, VaiTro, HoTen, MaNV, MaHV) VALUES (@t, @h, @vt, @ten, @nv, @hv);
            SELECT CONVERT(int, SCOPE_IDENTITY()) AS id;`,
-          { t: i.tenDangNhap, h: i.hash, vt: i.vaiTro, ten: hoTen, nv: i.maNV ?? null, hv: i.vaiTro === "HoiVien" ? (i.maHV ?? null) : null },
+          { t: i.tenDangNhap, h: i.hash, vt: i.vaiTro, ten: hoTen, nv: i.vaiTro === "PT" ? (i.maNV ?? null) : null, hv: i.vaiTro === "HoiVien" ? (i.maHV ?? null) : null },
         );
         return { maTK: r.recordset[0].id, hoTen };
       } catch (e) {
         if (/UX_TK_/.test((e as Error).message)) throw new AppError("Tên đăng nhập đã tồn tại hoặc người này đã có tài khoản.");
-        throw e;
-      }
-    }),
-
-  dangKyHoiVien: (i) =>
-    wrap(async () => {
-      const tx = new sql.Transaction(await getPool());
-      await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
-      try {
-        const phoneRequest = new sql.Request(tx);
-        phoneRequest.input("phone", sql.VarChar(15), i.sdt);
-        const phone = await phoneRequest.query<{ MaHV: number }>(
-          "SELECT TOP (1) MaHV FROM dbo.HOI_VIEN WITH (UPDLOCK, HOLDLOCK) WHERE SDT = @phone",
-        );
-        if (phone.recordset.length) throw new AppError("Số điện thoại đã được đăng ký.");
-
-        if (i.email) {
-          const emailRequest = new sql.Request(tx);
-          emailRequest.input("email", sql.VarChar(254), i.email);
-          const email = await emailRequest.query<{ MaHV: number }>(
-            "SELECT TOP (1) MaHV FROM dbo.HOI_VIEN WITH (UPDLOCK, HOLDLOCK) WHERE Email = @email",
-          );
-          if (email.recordset.length) throw new AppError("Email đã được đăng ký.");
-        }
-
-        const memberRequest = new sql.Request(tx);
-        memberRequest.input("name", sql.NVarChar(100), i.hoTen);
-        memberRequest.input("phone", sql.VarChar(15), i.sdt);
-        memberRequest.input("email", sql.VarChar(254), i.email);
-        const member = await memberRequest.query<{ MaHV: number }>(
-          "INSERT dbo.HOI_VIEN(HoTen, SDT, Email) OUTPUT INSERTED.MaHV VALUES (@name, @phone, @email)",
-        );
-        const maHV = member.recordset[0].MaHV;
-
-        const accountRequest = new sql.Request(tx);
-        accountRequest.input("username", sql.VarChar(50), i.tenDangNhap);
-        accountRequest.input("hash", sql.VarChar(255), i.hash);
-        accountRequest.input("name", sql.NVarChar(100), i.hoTen);
-        accountRequest.input("member", sql.Int, maHV);
-        const account = await accountRequest.query<{ MaTK: number }>(
-          "INSERT dbo.TAI_KHOAN(TenDangNhap, MatKhauHash, VaiTro, HoTen, MaHV) VALUES (@username, @hash, 'HoiVien', @name, @member); SELECT CONVERT(int, SCOPE_IDENTITY()) AS MaTK",
-        );
-        await tx.commit();
-        return { maTK: account.recordset[0].MaTK, maHV, hoTen: i.hoTen };
-      } catch (e) {
-        await tx.rollback();
-        if (e && typeof e === "object" && "number" in e && ((e as { number?: number }).number === 2601 || (e as { number?: number }).number === 2627)) {
-          throw new AppError("Tên đăng nhập đã tồn tại.");
-        }
         throw e;
       }
     }),

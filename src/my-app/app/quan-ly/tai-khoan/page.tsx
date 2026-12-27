@@ -1,18 +1,11 @@
 "use client";
 import { useState } from "react";
 import { api, useApi, useDebounced } from "@/lib/client";
-import type { HoiVien, NhanVienTaiKhoan, PT, Role, TaiKhoan } from "@/lib/types";
+import type { HoiVien, PT, Role, TaiKhoan } from "@/lib/types";
 import { Alert, Empty, Label, Modal, PageHead, Picker } from "@/components/ui";
 import { useToast } from "@/components/ToastProvider";
-import { ROLE_SUFFIX } from "@/lib/usernames";
 
-const ROLE: Record<Role, string> = {
-  QuanLy: "Quản lý chi nhánh",
-  PT: "Huấn luyện viên",
-  HoiVien: "Hội viên",
-  LeTan: "Lễ tân",
-  NVBH: "Nhân viên bán hàng",
-};
+const ROLE: Record<Role, string> = { QuanLy: "Quản lý", PT: "Huấn luyện viên", HoiVien: "Hội viên" };
 type Created = { tenDangNhap: string; hoTen: string; matKhau: string };
 
 export default function Page() {
@@ -25,7 +18,6 @@ export default function Page() {
   const [open, setOpen] = useState(false);
   const [role, setRole] = useState<Role>("PT");
   const [pt, setPt] = useState<PT | null>(null);
-  const [staff, setStaff] = useState<NhanVienTaiKhoan | null>(null);
   const [hv, setHv] = useState<HoiVien | null>(null);
   const [hoTen, setHoTen] = useState("");
   const [ten, setTen] = useState("");
@@ -40,18 +32,11 @@ export default function Page() {
     try {
       const r = await api<Created>("/api/tai-khoan", {
         method: "POST",
-        json: {
-          vaiTro: role,
-          maNV: role === "PT" ? pt?.maPT : role === "LeTan" || role === "NVBH" ? staff?.maNV : undefined,
-          maHV: role === "HoiVien" ? hv?.maHV : undefined,
-          hoTen,
-          tenDangNhap: ten || undefined,
-          matKhau: mk || undefined,
-        },
+        json: { vaiTro: role, maNV: pt?.maPT, maHV: hv?.maHV, hoTen, tenDangNhap: ten || undefined, matKhau: mk || undefined },
       });
       setOpen(false);
       setCreated(r);
-      setPt(null); setStaff(null); setHv(null); setHoTen(""); setTen(""); setMk("");
+      setPt(null); setHv(null); setHoTen(""); setTen(""); setMk("");
       reload();
     } catch (e) {
       setErr((e as Error).message);
@@ -73,15 +58,13 @@ export default function Page() {
     }
   }
 
-  const isStaff = role === "PT" || role === "LeTan" || role === "NVBH";
-  const defaultTen = role === "PT" ? `pt${pt?.maPT ?? ""}` : role === "HoiVien" ? `hv${hv?.maHV ?? ""}` : isStaff ? `nv${staff?.maNV ?? ""}` : "";
-  const ready = role === "QuanLy" ? hoTen.trim().length > 1 && ten.trim().length >= 3 : role === "HoiVien" ? !!hv : role === "PT" ? !!pt : !!staff;
+  const ready = role === "PT" ? !!pt : role === "HoiVien" ? !!hv : hoTen.trim().length > 1 && ten.trim().length >= 3;
 
   return (
     <div className="mx-auto max-w-6xl">
       <PageHead
         title="Quản lý tài khoản"
-        sub="Cấp tài khoản cho quản lý, PT, hội viên, lễ tân và nhân viên bán hàng. Mật khẩu chỉ hiển thị một lần khi tạo hoặc đặt lại."
+        sub="Cấp tài khoản đăng nhập cho PT, hội viên và quản lý. Mật khẩu chỉ hiển thị một lần khi tạo hoặc đặt lại."
         right={<button className="btn btn-gold" onClick={() => { setOpen(true); setErr(null); }}>+ Tạo tài khoản</button>}
       />
       <section className="panel overflow-hidden">
@@ -127,7 +110,7 @@ export default function Page() {
           <div className="space-y-4">
             <div>
               <Label htmlFor="vt">Vai trò</Label>
-              <select id="vt" className="field" value={role} onChange={(e) => { setRole(e.target.value as Role); setPt(null); setStaff(null); setHv(null); setTen(""); setErr(null); }}>
+              <select id="vt" className="field" value={role} onChange={(e) => { setRole(e.target.value as Role); setErr(null); }}>
                 {(Object.keys(ROLE) as Role[]).map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}
               </select>
             </div>
@@ -139,24 +122,11 @@ export default function Page() {
               <Picker<HoiVien> label="Hội viên" placeholder="Tên, SĐT hoặc mã hội viên" value={hv} onChange={setHv} urlFor={(x) => `/api/hoi-vien?q=${encodeURIComponent(x)}`}
                 getKey={(h) => h.maHV} primary={(h) => h.hoTen} secondary={(h) => `#${h.maHV}${h.sdt ? " · " + h.sdt : ""}`} />
             )}
-            {(role === "LeTan" || role === "NVBH") && (
-              <Picker<NhanVienTaiKhoan>
-                label={ROLE[role]}
-                placeholder="Tên hoặc mã nhân viên"
-                value={staff}
-                onChange={setStaff}
-                urlFor={(x) => `/api/nhan-vien?vaiTro=${role}&q=${encodeURIComponent(x)}`}
-                getKey={(employee) => employee.maNV}
-                primary={(employee) => employee.hoTen}
-                secondary={(employee) => `#${employee.maNV} · CN${employee.maCN}`}
-              />
-            )}
             {role === "QuanLy" && <div><Label htmlFor="ht">Họ tên</Label><input id="ht" className="field" value={hoTen} onChange={(e) => setHoTen(e.target.value)} /></div>}
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label htmlFor="tdn">Tên đăng nhập cơ sở</Label>
-                <input id="tdn" className="field" placeholder={defaultTen || "bắt buộc"} value={ten} onChange={(e) => setTen(e.target.value.toLowerCase())} />
-                <p className="mt-1 text-xs text-muted">Username: {(ten || defaultTen || "tên") + "@" + ROLE_SUFFIX[role]}</p>
+                <Label htmlFor="tdn">Tên đăng nhập</Label>
+                <input id="tdn" className="field" placeholder={role === "QuanLy" ? "bắt buộc" : "tự đặt: pt<mã> / hv<mã>"} value={ten} onChange={(e) => setTen(e.target.value.toLowerCase())} />
               </div>
               <div>
                 <Label htmlFor="mk">Mật khẩu</Label>

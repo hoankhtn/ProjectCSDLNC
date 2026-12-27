@@ -5,13 +5,7 @@ import { api } from "@/lib/client";
 import { Alert, Label, Modal } from "./ui";
 import { useToast } from "./ToastProvider";
 
-const ROLE_LABEL = {
-  QuanLy: "Quản lý chi nhánh",
-  PT: "Huấn luyện viên",
-  HoiVien: "Hội viên",
-  LeTan: "Lễ tân",
-  NVBH: "Nhân viên bán hàng",
-} as const;
+const ROLE_LABEL = { QuanLy: "Quản lý", PT: "Huấn luyện viên", HoiVien: "Hội viên" } as const;
 
 export default function UserBox({ hoTen, tenDangNhap, vaiTro, dark = true }: { hoTen: string; tenDangNhap: string; vaiTro: keyof typeof ROLE_LABEL; dark?: boolean }) {
   const router = useRouter();
@@ -51,37 +45,9 @@ export default function UserBox({ hoTen, tenDangNhap, vaiTro, dark = true }: { h
           <div className={`truncate text-sm font-bold ${text}`}>{hoTen}</div>
           <div className={`truncate text-xs ${sub}`}>{ROLE_LABEL[vaiTro]} · {tenDangNhap}</div>
         </div>
-        <div className={`grid grid-cols-1 gap-2 ${dark ? "mt-3" : ""}`}>
-          <button
-            type="button"
-            className={`inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright ${
-              dark
-                ? "border-gold-bright/40 bg-gold-bright/10 text-gold-bright hover:bg-gold-bright hover:text-ink"
-                : "border-gold/40 bg-gold-wash text-gold-deep hover:bg-gold-bright hover:text-ink"
-            }`}
-            onClick={() => setPw(true)}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="4" y="10" width="16" height="11" rx="2" />
-              <path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3" />
-            </svg>
-            <span className="truncate">Đổi mật khẩu</span>
-          </button>
-          <button
-            type="button"
-            className={`inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright ${
-              dark
-                ? "border-white/15 bg-white/5 text-white/80 hover:border-red-400/40 hover:bg-red-500/15 hover:text-red-200"
-                : "border-line bg-paper text-muted hover:border-danger/40 hover:bg-danger-wash hover:text-danger"
-            }`}
-            onClick={logout}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M10 17l5-5-5-5M15 12H3" />
-              <path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" />
-            </svg>
-            <span>Đăng xuất</span>
-          </button>
+        <div className={`flex gap-2 ${dark ? "mt-2" : ""}`}>
+          <button className={`text-xs font-semibold underline ${dark ? "text-gold-bright" : "text-gold-deep"}`} onClick={() => setPw(true)}>Đổi mật khẩu</button>
+          <button className={`text-xs font-semibold underline ${dark ? "text-white/80" : "text-muted"}`} onClick={logout}>Đăng xuất</button>
         </div>
       </div>
       {pw && (

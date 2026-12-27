@@ -28,17 +28,17 @@ BEGIN
         DangNhapCuoi     DATETIME2(0)  NULL,
         CONSTRAINT FK_TK_NV FOREIGN KEY (MaNV) REFERENCES dbo.NHAN_VIEN(MaNV),
         CONSTRAINT FK_TK_HV FOREIGN KEY (MaHV) REFERENCES dbo.HOI_VIEN(MaHV),
-        CONSTRAINT CK_TK_VaiTro CHECK (VaiTro IN ('QuanLy', 'PT', 'HoiVien', 'LeTan', 'NVBH')),
+        CONSTRAINT CK_TK_VaiTro CHECK (VaiTro IN ('QuanLy', 'PT', 'HoiVien')),
         CONSTRAINT CK_TK_TrangThai CHECK (TrangThai IN ('HoatDong', 'Khoa')),
         -- PT phai gan nhan vien, hoi vien phai gan hoi vien, quan ly khong gan hoi vien.
         CONSTRAINT CK_TK_LienKet CHECK (
-            (VaiTro IN ('PT', 'LeTan', 'NVBH') AND MaNV IS NOT NULL AND MaHV IS NULL) OR
+            (VaiTro = 'PT'      AND MaNV IS NOT NULL AND MaHV IS NULL) OR
             (VaiTro = 'HoiVien' AND MaHV IS NOT NULL AND MaNV IS NULL) OR
             (VaiTro = 'QuanLy'  AND MaHV IS NULL)
         )
     );
     CREATE UNIQUE INDEX UX_TK_TenDangNhap ON dbo.TAI_KHOAN(TenDangNhap);
-    CREATE UNIQUE INDEX UX_TK_MaNV ON dbo.TAI_KHOAN(MaNV) WHERE MaNV IS NOT NULL;
+    CREATE UNIQUE INDEX UX_TK_MaNV ON dbo.TAI_KHOAN(MaNV) WHERE MaNV IS NOT NULL AND VaiTro = 'PT';
     CREATE UNIQUE INDEX UX_TK_MaHV ON dbo.TAI_KHOAN(MaHV) WHERE MaHV IS NOT NULL;
 END
 GO
