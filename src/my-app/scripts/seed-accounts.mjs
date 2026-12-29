@@ -28,9 +28,15 @@ async function add(ten, vaiTro, hoTen, maNV, maHV, pw) {
   } catch (e) { console.warn(`Bo qua ${ten}: ${e.message.includes("UX_TK_") ? "da ton tai" : e.message}`); }
 }
 
-await add(arg("user", "quanly"), "QuanLy", arg("name", "Quan tri he thong"), null, null, arg("password"));
+await add(arg("user", "bangiamdoc"), "BanGiamDoc", arg("name", "Ban giám đốc"), null, null, arg("password"));
 const n = Number(arg("sample", "0"));
 if (n > 0) {
+  const ql = await pool.request().query(`SELECT TOP (1) MaNV, HoTen FROM dbo.NHAN_VIEN WHERE ChucVu LIKE N'Quan ly%' AND TrangThai = N'Dang lam' ORDER BY MaNV`);
+  for (const r of ql.recordset) await add(`qlcn${r.MaNV}`, "QuanLyCN", r.HoTen, r.MaNV, null);
+  const lt = await pool.request().query(`SELECT TOP (1) MaNV, HoTen FROM dbo.NHAN_VIEN WHERE ChucVu LIKE N'Le tan%' AND TrangThai = N'Dang lam' ORDER BY MaNV`);
+  for (const r of lt.recordset) await add(`letan${r.MaNV}`, "LeTan", r.HoTen, r.MaNV, null);
+  const bh = await pool.request().query(`SELECT TOP (1) MaNV, HoTen FROM dbo.NHAN_VIEN WHERE ChucVu LIKE N'%ban hang%' AND TrangThai = N'Dang lam' ORDER BY MaNV`);
+  for (const r of bh.recordset) await add(`banhang${r.MaNV}`, "BanHang", r.HoTen, r.MaNV, null);
   const pts = await pool.request().query(`SELECT TOP (${n}) MaNV, HoTen FROM dbo.NHAN_VIEN WHERE ChucVu LIKE N'PT%' AND TrangThai = N'Dang lam' ORDER BY MaNV`);
   for (const r of pts.recordset) await add(`pt${r.MaNV}`, "PT", r.HoTen, r.MaNV, null);
   const hvs = await pool.request().query(`SELECT TOP (${n}) MaHV, HoTen FROM dbo.HOI_VIEN ORDER BY MaHV`);

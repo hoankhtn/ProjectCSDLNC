@@ -19,7 +19,7 @@ export async function api<T>(url: string, init?: RequestInit & { json?: unknown 
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && typeof window !== "undefined" && !url.includes("/api/auth/dang-nhap") && !location.pathname.startsWith("/dang-nhap")) {
-    location.href = "/dang-nhap"; // het phien -> ve trang dang nhap
+    window.location.replace("/dang-nhap"); // het phien -> ve trang dang nhap
   }
   if (!res.ok) throw new ApiError(data.error ?? "Có lỗi xảy ra.", data.kind);
   return data as T;
@@ -34,18 +34,25 @@ export function useApi<T>(url: string | null) {
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
+    let active = true;
     if (!url) {
-      setData(null);
-      setError(null);
-      setLoading(false);
-      return;
+      queueMicrotask(() => {
+        if (!active) return;
+        setData(null);
+        setError(null);
+        setLoading(false);
+      });
+      return () => { active = false; };
     }
+    queueMicrotask(() => {
+      if (active) setLoading(true);
+    });
     const my = ++seq.current;
-    setLoading(true);
     api<T>(url)
-      .then((d) => { if (my === seq.current) { setData(d); setError(null); } })
-      .catch((e: Error) => { if (my === seq.current) { setError(e.message); setData(null); } })
-      .finally(() => { if (my === seq.current) setLoading(false); });
+      .then((d) => { if (active && my === seq.current) { setData(d); setError(null); } })
+      .catch((e: Error) => { if (active && my === seq.current) { setError(e.message); setData(null); } })
+      .finally(() => { if (active && my === seq.current) setLoading(false); });
+    return () => { active = false; };
   }, [url, tick]);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);

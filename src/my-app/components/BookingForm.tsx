@@ -1,31 +1,35 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { api, useApi } from "@/lib/client";
 import type { ChiNhanh, GoiPTHoiVien, HoiVien, KhungGio, PT } from "@/lib/types";
-import { addDays, fmtDate, fromMinutes, overlaps, toMinutes, todayLocal } from "@/lib/util";
+import { fmtDate, fromMinutes, overlaps, toMinutes, todayLocal } from "@/lib/util";
 import { Alert, DayRail, Label, PageHead, Picker } from "@/components/ui";
 import { useToast } from "@/components/toast";
 
 const DURATIONS = [30, 45, 60, 90];
 
-export default function BookingForm({ fixedMember, historyHref }: { fixedMember?: HoiVien; historyHref: (maHV: number) => string }) {
+export default function BookingForm({ fixedMember, fixedMaCN, historyHref, showRaceTest = false }: {
+  fixedMember?: HoiVien;
+  fixedMaCN?: number;
+  historyHref: (maHV: number) => string;
+  showRaceTest?: boolean;
+}) {
   const toast = useToast();
   const { data: branches } = useApi<ChiNhanh[]>("/api/chi-nhanh");
-  const [maCN, setMaCN] = useState<number | null>(null);
+  const [pickedCN, setMaCN] = useState<number | null>(fixedMaCN ?? null);
+  const maCN = fixedMaCN ?? pickedCN ?? branches?.[0]?.maCN ?? null;
   const [ngay, setNgay] = useState(todayLocal());
   const [pickedHv, setHv] = useState<HoiVien | null>(null);
   const hv = fixedMember ?? pickedHv;
   const [pt, setPt] = useState<PT | null>(null);
-  const [start, setStart] = useState("08:00");
+  const [start, setStart] = useState("18:00");
   const [dur, setDur] = useState(60);
   const [busy, setBusy] = useState(false);
   const [serverErr, setServerErr] = useState<{ kind: string; text: string } | null>(null);
   const [done, setDone] = useState<{ maLH: number; text: string } | null>(null);
+  const [raceResult, setRaceResult] = useState<{ ok: number; blocked: number; details: string[] } | null>(null);
 
-  useEffect(() => {
-    if (branches?.length && maCN === null) setMaCN(branches[0].maCN);
-  }, [branches, maCN]);
   const cn = branches?.find((b) => b.maCN === maCN) ?? null;
   const open = cn?.gioMoCua ?? "05:30";
   const close = cn?.gioDongCua ?? "22:00";
@@ -37,12 +41,24 @@ export default function BookingForm({ fixedMember, historyHref }: { fixedMember?
 
   const end = fromMinutes(toMinutes(start) + dur);
   const outOfHours = toMinutes(start) < toMinutes(open) || toMinutes(end) > toMinutes(close);
-  const ptClash = useMemo(() => day?.pt.filter((b) => overlaps(start, end, b.gioBatDau, b.gioKetThuc)) ?? [], [day, start, end]);
-  const hvClash = useMemo(() => day?.hoiVien.filter((b) => overlaps(start, end, b.gioBatDau, b.gioKetThuc)) ?? [], [day, start, end]);
+  const ptClash = useMemo(
+    () => day?.pt.filter((b) =>
+      b.maLH !== done?.maLH &&
+      overlaps(start, end, b.gioBatDau, b.gioKetThuc),
+    ) ?? [],
+    [day, start, end, done],
+  );
+  const hvClash = useMemo(
+    () => day?.hoiVien.filter((b) =>
+      b.maLH !== done?.maLH &&
+      b.maPT !== pt?.maPT &&
+      overlaps(start, end, b.gioBatDau, b.gioKetThuc),
+    ) ?? [],
+    [day, start, end, done, pt],
+  );
   const noPackage = !!hv && !goiLoading && goi !== null && goi.length === 0;
   const past = ngay < todayLocal();
 
-  // Goi y cac khung gio trong theo do dai buoi tap, buoc 30 phut.
   const freeSlots = useMemo(() => {
     if (!pt || !day) return [];
     const out: string[] = [];
@@ -59,6 +75,7 @@ export default function BookingForm({ fixedMember, historyHref }: { fixedMember?
   function resetResult() {
     setServerErr(null);
     setDone(null);
+    setRaceResult(null);
   }
 
   async function submit() {
@@ -82,18 +99,45 @@ export default function BookingForm({ fixedMember, historyHref }: { fixedMember?
     }
   }
 
+  // Mo phong Vấn đề 2: gui 2 request dong thoi cho cung PT & khung gio
+  async function testConcurrency() {
+    if (!hv || !pt || !cn) return;
+    setBusy(true);
+    resetResult();
+    const payload = { maPT: pt.maPT, maHV: hv.maHV, maCN: cn.maCN, ngay, gioBatDau: start, gioKetThuc: end };
+    const calls = await Promise.allSettled([
+      api<{ maLH: number }>("/api/lich-hen", { method: "POST", json: payload }),
+      api<{ maLH: number }>("/api/lich-hen", { method: "POST", json: payload }),
+    ]);
+    let okCount = 0;
+    let blockedCount = 0;
+    const details: string[] = [];
+    calls.forEach((c, idx) => {
+      if (c.status === "fulfilled") {
+        okCount++;
+        details.push(`Session ${idx + 1}: THÀNH CÔNG — tạo lịch #${c.value.maLH}`);
+      } else {
+        blockedCount++;
+        details.push(`Session ${idx + 1}: BỊ CHẶN — ${(c.reason as Error).message}`);
+      }
+    });
+    setRaceResult({ ok: okCount, blocked: blockedCount, details });
+    reloadDay();
+    setBusy(false);
+  }
+
   return (
     <div className="mx-auto max-w-6xl">
       <PageHead
         title="Đặt lịch tập PT 1-1"
-        sub={fixedMember ? "Chọn chi nhánh, PT và khung giờ bạn muốn tập. Khung giờ đã có người đặt sẽ được đánh dấu." : "Chọn hội viên, PT và khung giờ. Hệ thống kiểm tra trùng lịch ngay khi bạn chọn và khóa chống overbooking tại cơ sở dữ liệu khi lưu."}
+        sub={fixedMember ? "Chọn chi nhánh, PT và khung giờ bạn muốn tập. Khung giờ đã có người đặt sẽ được đánh dấu." : "Giải quyết Vấn đề 2 (Overbooking): khóa tuần tự sp_getapplock + Filtered Unique Index + Trigger kiểm tra chồng lấn khoảng thời gian."}
       />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
         <section className="panel space-y-5 p-5" aria-label="Thông tin đặt lịch">
           <div>
             <Label htmlFor="cn">Chi nhánh</Label>
-            <select id="cn" className="field" value={maCN ?? ""} onChange={(e) => { setMaCN(Number(e.target.value)); setPt(null); resetResult(); }}>
+            <select id="cn" className="field" disabled={Boolean(fixedMaCN)} value={maCN ?? ""} onChange={(e) => { setMaCN(Number(e.target.value)); setPt(null); resetResult(); }}>
               {branches?.map((b) => <option key={b.maCN} value={b.maCN}>{b.tenCN}</option>)}
             </select>
             {cn && <p className="mt-1 text-xs text-muted">Mở cửa {cn.gioMoCua}–{cn.gioDongCua}</p>}
@@ -126,7 +170,7 @@ export default function BookingForm({ fixedMember, historyHref }: { fixedMember?
           <Picker<PT>
             label="Huấn luyện viên (PT)" placeholder="Tên hoặc mã PT tại chi nhánh" minChars={0} value={pt} onChange={(v) => { setPt(v); resetResult(); }}
             disabled={!cn} urlFor={(q) => `/api/pt?maCN=${maCN}&ngay=${ngay}&q=${encodeURIComponent(q)}`} getKey={(p) => p.maPT}
-            primary={(p) => p.hoTen} secondary={(p) => `#${p.maPT}`} hint="Chỉ hiện PT đang công tác tại chi nhánh vào ngày đã chọn."
+            primary={(p) => p.hoTen} secondary={(p) => `#${p.maPT}`} hint="Chỉ hiện PT đang công tác tại chi nhánh vào ngày đã chọn (theo LICH_SU_CONG_TAC)."
           />
         </section>
 
@@ -200,12 +244,24 @@ export default function BookingForm({ fixedMember, historyHref }: { fixedMember?
                 <Link className="font-bold underline" href={historyHref(hv?.maHV ?? 0)}>Xem lịch sử</Link>
               </Alert>
             )}
+            {raceResult && (
+              <Alert kind={raceResult.ok <= 1 && raceResult.blocked >= 1 ? "ok" : "warn"} title={`Kết quả kiểm thử 2 giao dịch đồng thời: ${raceResult.ok} thành công · ${raceResult.blocked} bị chặn`}>
+                <ul className="mt-1 space-y-1 font-mono text-xs">
+                  {raceResult.details.map((d, i) => <li key={i}>{d}</li>)}
+                </ul>
+              </Alert>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-            <p className="text-xs text-muted">Khóa chống trùng được thực hiện bởi <code>sp_DatLichHenPT</code>.</p>
-            <div className="flex gap-2">
-              <button className="btn btn-line" onClick={() => { setHv(null); setPt(null); resetResult(); }}>Làm mới</button>
+            <p className="text-xs text-muted">3 lớp bảo vệ: <code>sp_getapplock</code> + Filtered Unique Index + Trigger.</p>
+            <div className="flex flex-wrap gap-2">
+              {showRaceTest && (
+                <button className="btn btn-ink" disabled={!canSubmit} onClick={testConcurrency} title="Gửi đồng thời 2 request giống hệt nhau để chứng minh chống Overbooking">
+                  Test 2 request đồng thời
+                </button>
+              )}
+              <button className="btn btn-line" onClick={() => { if (!fixedMember) setHv(null); setPt(null); resetResult(); }}>Làm mới</button>
               <button className="btn btn-gold" disabled={!canSubmit} onClick={submit}>{busy ? "Đang đặt…" : "Xác nhận đặt lịch"}</button>
             </div>
           </div>

@@ -1,14 +1,16 @@
 import { repo } from "@/lib/repo";
 import { ok, fail, int } from "@/lib/http";
 import { AppError } from "@/lib/errors";
-import { audit, guard } from "@/lib/auth";
+import { audit, guard, resolveBranchScope } from "@/lib/auth";
+import { BRANCH_ROLES } from "@/lib/types";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(req: Request, { params }: Ctx) {
   try {
-    await guard(req, ["QuanLy"]);
-    return ok(await repo.dichVuChiNhanh(int((await params).id, "Mã chi nhánh")));
+    const s = await guard(req, BRANCH_ROLES);
+    const maCN = resolveBranchScope(s, int((await params).id, "Mã chi nhánh"));
+    return ok(await repo.dichVuChiNhanh(maCN));
   } catch (e) {
     return fail(e);
   }
@@ -16,8 +18,8 @@ export async function GET(req: Request, { params }: Ctx) {
 
 export async function POST(req: Request, { params }: Ctx) {
   try {
-    const s = await guard(req, ["QuanLy"]);
-    const maCN = int((await params).id, "Mã chi nhánh");
+    const s = await guard(req, ["BanGiamDoc", "QuanLyCN"]);
+    const maCN = resolveBranchScope(s, int((await params).id, "Mã chi nhánh"));
     const b = await req.json().catch(() => ({}));
     if (typeof b.bat !== "boolean") throw new AppError("Thiếu trường bat (true/false).");
     const maDV = int(b.maDV, "Mã dịch vụ");

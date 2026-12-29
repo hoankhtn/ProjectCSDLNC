@@ -1,0 +1,14 @@
+.next/
+**/.next/
+node_modules/
+**/node_modules/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+
+.env
+.env.local
+.env*.local
+!.env.example
+tai_khoan.txt

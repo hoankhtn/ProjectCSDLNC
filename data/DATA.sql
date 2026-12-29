@@ -711,6 +711,12 @@ BEGIN
               AND NgayBatDau <= @NgayGio AND NgayHetHan >= @NgayGio
               AND SoBuoiPTConLai > 0
         ) THROW 51015, N'Hoi vien khong co goi PT con hieu luc/het buoi.', 1;
+        UPDATE TOP (1) g
+        SET g.SoBuoiPTConLai = g.SoBuoiPTConLai - 1
+        FROM dbo.HOC_VIEN_GOI_TAP g WITH (UPDLOCK, HOLDLOCK)
+        WHERE g.MaHV = @MaHV AND g.TrangThai = N'ConHieuLuc'
+          AND g.NgayBatDau <= @NgayGio AND g.NgayHetHan >= @NgayGio
+          AND g.SoBuoiPTConLai > 0;
         IF EXISTS
         (
             SELECT 1 FROM dbo.LICH_HEN_PT WITH (UPDLOCK, HOLDLOCK)
@@ -1152,6 +1158,13 @@ FROM #N n
 JOIN dbo.GOI_DICH_VU g ON g.MaGoi=((n.n-1)%10)+1
 WHERE n.n<=80000
 ORDER BY n.n;
+GO
+
+-- Bao dam tai khoan mau HV1/HV2 co the demo day du luong dat lich PT.
+INSERT dbo.HOC_VIEN_GOI_TAP(MaHV, MaGoi, NgayBatDau, NgayHetHan, SoBuoiPTConLai, TrangThai)
+VALUES
+    (1,7,CONVERT(date,'2026-12-29'),CONVERT(date,'2027-05-29'),14,N'ConHieuLuc'),
+    (2,8,CONVERT(date,'2026-12-29'),CONVERT(date,'2027-05-29'),20,N'ConHieuLuc');
 GO
 
 -- 7.5 120 thiet bi: 10 thiet bi/chi nhanh; MaTB duoc gan co dinh tu 1 den 120.

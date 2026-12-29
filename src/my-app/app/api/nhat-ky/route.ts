@@ -4,7 +4,7 @@ import { guard } from "@/lib/auth";
 
 export async function GET(req: Request) {
   try {
-    await guard(req, ["QuanLy"]);
+    await guard(req, ["BanGiamDoc"]);
     const sp = new URL(req.url).searchParams;
     return ok(await repo.dsNhatKy({
       q: (sp.get("q") ?? "").trim().slice(0, 50) || undefined,

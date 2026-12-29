@@ -5,7 +5,7 @@ import { audit, guard, hashPassword, randomPassword } from "@/lib/auth";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const s = await guard(req, ["QuanLy"]);
+    const s = await guard(req, ["BanGiamDoc"]);
     const maTK = int((await params).id, "Mã tài khoản");
     const b = await req.json().catch(() => ({}));
     const acc = await repo.timTaiKhoanTheoMa(maTK);

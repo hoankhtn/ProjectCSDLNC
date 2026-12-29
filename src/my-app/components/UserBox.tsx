@@ -2,12 +2,14 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
+import { ROLE_LABEL_MAP } from "@/lib/util";
+import type { Role } from "@/lib/types";
 import { Alert, Label, Modal } from "./ui";
 import { useToast } from "./toast";
 
-const ROLE_LABEL = { QuanLy: "Quản lý", PT: "Huấn luyện viên", HoiVien: "Hội viên" } as const;
-
-export default function UserBox({ hoTen, tenDangNhap, vaiTro, dark = true }: { hoTen: string; tenDangNhap: string; vaiTro: keyof typeof ROLE_LABEL; dark?: boolean }) {
+export default function UserBox({ hoTen, tenDangNhap, vaiTro, tenCN, dark = true }: {
+  hoTen: string; tenDangNhap: string; vaiTro: Role; tenCN?: string | null; dark?: boolean;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [pw, setPw] = useState(false);
@@ -37,13 +39,14 @@ export default function UserBox({ hoTen, tenDangNhap, vaiTro, dark = true }: { h
     }
   }
   const text = dark ? "text-white" : "text-ink";
-  const sub = dark ? "text-white/60" : "text-muted";
+  const sub = dark ? "text-white/65" : "text-muted";
   return (
     <>
       <div className={dark ? "rounded-md border border-white/10 p-3" : "flex items-center gap-3"}>
         <div className="min-w-0 leading-tight">
           <div className={`truncate text-sm font-bold ${text}`}>{hoTen}</div>
-          <div className={`truncate text-xs ${sub}`}>{ROLE_LABEL[vaiTro]} · {tenDangNhap}</div>
+          <div className={`truncate text-xs ${sub}`}>{ROLE_LABEL_MAP[vaiTro] ?? vaiTro} · {tenDangNhap}</div>
+          {tenCN && <div className={`mt-0.5 truncate text-[11px] ${dark ? "text-gold-bright/90" : "text-gold-deep"}`}>{tenCN}</div>}
         </div>
         <div className={`flex gap-2 ${dark ? "mt-2" : ""}`}>
           <button className={`text-xs font-semibold underline ${dark ? "text-gold-bright" : "text-gold-deep"}`} onClick={() => setPw(true)}>Đổi mật khẩu</button>

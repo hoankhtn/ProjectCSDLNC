@@ -4,6 +4,15 @@ import { useRouter } from "next/navigation";
 import { api, useApi } from "@/lib/client";
 import { Alert } from "@/components/ui";
 
+const DEMO_ACCOUNTS = [
+  ["bangiamdoc", "Cấp Công ty · Ban giám đốc"],
+  ["qlcn1", "Cấp Chi nhánh · Quản lý CN Q1"],
+  ["letan1", "Cấp Chi nhánh · Lễ tân Q1"],
+  ["banhang1", "Cấp Chi nhánh · Bán hàng Q1"],
+  ["pt101", "Huấn luyện viên (PT #101)"],
+  ["hv1", "Hội viên (#1)"],
+] as const;
+
 export default function LoginForm() {
   const router = useRouter();
   const { data: sys } = useApi<{ mode: "demo" | "sqlserver" }>("/api/he-thong");
@@ -34,10 +43,12 @@ export default function LoginForm() {
           <span className="text-xl font-extrabold tracking-tight text-white">FitLife Hub</span>
         </div>
         <div>
-          <h2 className="max-w-sm text-4xl font-black leading-tight text-white">Tập luyện có kế hoạch, <span className="text-gold-bright">quản lý có kiểm soát.</span></h2>
-          <p className="mt-4 max-w-sm text-white/60">Mỗi vai trò một cổng riêng: quản lý, huấn luyện viên và hội viên chỉ nhìn thấy dữ liệu của mình.</p>
+          <h2 className="max-w-md text-4xl font-black leading-tight text-white">Hệ thống 12 chi nhánh, <span className="text-gold-bright">2 cấp quản trị rõ ràng.</span></h2>
+          <p className="mt-4 max-w-md text-white/65">
+            Phân quyền theo đúng chuyên biệt hóa ERD: <b>Ban giám đốc</b> (Cấp Công ty), <b>Quản lý chi nhánh / Lễ tân / Bán hàng</b> (Cấp Chi nhánh), <b>Huấn luyện viên (PT)</b> và <b>Hội viên</b>.
+          </p>
         </div>
-        <p className="text-xs text-white/40">© FitLife Hub</p>
+        <p className="text-xs text-white/40">© FitLife Hub · CSC12002 Cơ sở dữ liệu nâng cao</p>
       </aside>
 
       <main className="grid place-items-center bg-paper px-6 py-12">
@@ -58,11 +69,15 @@ export default function LoginForm() {
           <button className="btn btn-ink w-full !py-2.5" disabled={busy || !ten || !mk}>{busy ? "Đang đăng nhập…" : "Đăng nhập"}</button>
 
           {sys?.mode === "demo" && (
-            <div className="rounded-md border border-gold bg-gold-wash p-3 text-xs text-gold-deep">
-              <b>Chế độ demo.</b> Mật khẩu chung: <code className="font-bold">Demo@12345</code>
-              <div className="mt-1.5 grid gap-1">
-                {[["quanly", "Quản lý"], ["pt101", "Huấn luyện viên"], ["hv1", "Hội viên"]].map(([u, l]) => (
-                  <button key={u} type="button" className="text-left underline" onClick={() => { setTen(u); setMk("Demo@12345"); }}>{l}: {u}</button>
+            <div className="rounded-md border border-gold bg-gold-wash p-3.5 text-xs text-gold-deep">
+              <b>Chế độ demo (6 vai trò theo ERD).</b> Mật khẩu chung: <code className="font-bold">Demo@12345</code>
+              <div className="mt-2 grid gap-1.5">
+                {DEMO_ACCOUNTS.map(([u, l]) => (
+                  <button key={u} type="button" className="flex items-center justify-between rounded border border-gold/40 bg-paper px-2.5 py-1.5 text-left hover:bg-gold-bright/20"
+                    onClick={() => { setTen(u); setMk("Demo@12345"); }}>
+                    <span>{l}</span>
+                    <code className="font-bold text-ink">{u}</code>
+                  </button>
                 ))}
               </div>
             </div>

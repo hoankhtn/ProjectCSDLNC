@@ -3,7 +3,7 @@ import { ok, fail } from "@/lib/http";
 import { AppError } from "@/lib/errors";
 import { HOME, audit, hashPassword, startSession, verifyPassword } from "@/lib/auth";
 
-let dummy: Promise<string> | null = null; // so sanh gia khi khong co tai khoan => thoi gian phan hoi khong lo ten dang nhap ton tai
+let dummy: Promise<string> | null = null;
 
 export async function POST(req: Request) {
   try {
@@ -22,14 +22,17 @@ export async function POST(req: Request) {
       throw GENERIC;
     }
     if (acc.dangKhoa) throw new AppError("Tài khoản tạm khóa 15 phút do nhập sai nhiều lần.", "auth");
-    if (acc.trangThai !== "HoatDong") throw new AppError("Tài khoản đã bị khóa. Hãy liên hệ quản lý.", "auth");
+    if (acc.trangThai !== "HoatDong") throw new AppError("Tài khoản đã bị khóa. Hãy liên hệ Ban giám đốc.", "auth");
     if (!(await verifyPassword(pw, acc.matKhauHash))) {
       await repo.dangNhapThatBai(acc.maTK);
       await audit({ tk: acc.maTK, tdn: acc.tenDangNhap, role: acc.vaiTro }, "DANG_NHAP_THAT_BAI", "TAI_KHOAN", acc.maTK, "Sai mật khẩu");
       throw GENERIC;
     }
     await repo.dangNhapThanhCong(acc.maTK);
-    await startSession({ tk: acc.maTK, tdn: acc.tenDangNhap, role: acc.vaiTro, ten: acc.hoTen, nv: acc.maNV, hv: acc.maHV });
+    await startSession({
+      tk: acc.maTK, tdn: acc.tenDangNhap, role: acc.vaiTro, ten: acc.hoTen,
+      nv: acc.maNV, hv: acc.maHV, cn: acc.maCN ?? null,
+    });
     await audit({ tk: acc.maTK, tdn: acc.tenDangNhap, role: acc.vaiTro }, "DANG_NHAP", "TAI_KHOAN", acc.maTK);
     return ok({ vaiTro: acc.vaiTro, home: HOME[acc.vaiTro] });
   } catch (e) {
